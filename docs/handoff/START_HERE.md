@@ -4,6 +4,8 @@
 
 NAVSIM 的 R2m 训练配置、checkpoint 和九个 planner 的结果见 [R2m 训练与跨 planner 评测](navsim_r2m/README.md)。
 
+接手 global batch 512 → 1024 的固定更新次数实验，请直接读 [B1024 服务器运行说明](navsim_r2m/B1024.md)。
+
 11 月 2 日的 nuPlan 快照核对了 GitHub 分支、核心源码、训练/评测文档、2026-10-28 v4 队列包和 2026-11-02 两个脚本。实验分数主要来自用户此前报告；本次没有连接实验服务器、读取完整运行结果或重新执行训练/闭环仿真。文中每类证据的边界见 [SOURCES.md](SOURCES.md)。
 
 ## 先理解这件事
