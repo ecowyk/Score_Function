@@ -69,6 +69,76 @@ class TrainingBudgetTests(unittest.TestCase):
                 optimizer.step()
                 scheduler.step()
 
+    def test_batch_4096_preserves_s10_g_update_budget_and_lr_curve(self):
+        original = {
+            "batch_size": 2048,
+            "max_epochs": 529,
+            "minimum_epochs": 529,
+            "minimum_updates": 244398,
+            "lr_schedule": "constant_after_warmup",
+            "warmup_epochs": 5,
+            "learning_rate": 5e-4,
+            "warmup_learning_rate": 5e-5,
+        }
+        enlarged = dict(original, batch_size=4096, lr_reference_updates_per_epoch=462)
+        old_budget = training_budget(original, 947912)
+        new_budget = training_budget(enlarged, 947912)
+        self.assertEqual(old_budget["planned_optimizer_updates"], 244398)
+        self.assertEqual(new_budget["planned_optimizer_updates"], 244398)
+        self.assertEqual(new_budget["planned_epochs"], 1058)
+        self.assertEqual(new_budget["updates_per_epoch"], 231)
+        self.assertEqual(new_budget["planned_sample_presentations"], 1001054208)
+        for step in range(244398):
+            self.assertEqual(
+                learning_rate_at_step(enlarged, step, 231, 1e-7),
+                learning_rate_at_step(original, step, 462, 1e-7),
+            )
+        # A doubled epoch warmup has different stair lengths and LR levels.
+        naive = dict(original, batch_size=4096, warmup_epochs=10)
+        self.assertNotEqual(
+            learning_rate_at_step(naive, 231, 231, 1e-7),
+            learning_rate_at_step(original, 231, 462, 1e-7),
+        )
+
+    def test_reference_epoch_default_and_legacy_warmup_are_unchanged(self):
+        cfg = {
+            "lr_schedule": "constant_after_warmup",
+            "warmup_epochs": 5,
+            "learning_rate": 5e-4,
+            "warmup_learning_rate": 5e-5,
+        }
+        explicit = dict(cfg, lr_reference_updates_per_epoch=462)
+        for step in (0, 230, 231, 461, 462, 923, 924, 1386, 1847, 1848, 2310):
+            self.assertEqual(
+                learning_rate_at_step(cfg, step, 462, 1e-7),
+                learning_rate_at_step(explicit, step, 462, 1e-7),
+            )
+        legacy = dict(cfg, lr_schedule="validation_plateau")
+        legacy_reference = dict(legacy, lr_reference_updates_per_epoch=462)
+        for step in (0, 230, 231, 1154, 1155, 2310):
+            self.assertEqual(
+                learning_rate_at_step(legacy, step, 231, 1e-7),
+                learning_rate_at_step(legacy_reference, step, 231, 1e-7),
+            )
+
+    def test_invalid_lr_reference_epoch_length_fails_preflight(self):
+        cfg = {
+            "batch_size": 4096,
+            "max_epochs": 1058,
+            "minimum_epochs": 1058,
+            "lr_schedule": "constant_after_warmup",
+            "warmup_epochs": 5,
+            "learning_rate": 5e-4,
+            "warmup_learning_rate": 5e-5,
+        }
+        for invalid in (0, -1, True, False, 462.0, "462", None):
+            with self.subTest(reference=invalid):
+                invalid_cfg = dict(cfg, lr_reference_updates_per_epoch=invalid)
+                with self.assertRaisesRegex(ValueError, "positive integer"):
+                    training_budget(invalid_cfg, 947912)
+                with self.assertRaisesRegex(ValueError, "positive integer"):
+                    learning_rate_at_step(invalid_cfg, 0, 231, 1e-7)
+
     def test_update_floor_prevents_plateau_stop_and_survives_exact_resume(self):
         with tempfile.TemporaryDirectory() as tmp:
             config, _ = fixture(tmp)
@@ -125,3 +195,4 @@ class TrainingBudgetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

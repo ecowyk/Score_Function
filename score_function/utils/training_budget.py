@@ -3,6 +3,13 @@
 import math
 
 
+def _lr_reference_updates_per_epoch(cfg, updates_per_epoch):
+    reference = cfg.get("lr_reference_updates_per_epoch", updates_per_epoch)
+    if isinstance(reference, bool) or not isinstance(reference, int) or reference < 1:
+        raise ValueError("lr_reference_updates_per_epoch must be a positive integer")
+    return reference
+
+
 def training_budget(cfg, train_samples):
     """Round the update floor up to whole epochs using the actual training split.
 
@@ -13,6 +20,8 @@ def training_budget(cfg, train_samples):
     updates = train_samples // cfg["batch_size"]
     if updates < 1:
         raise ValueError("Training requires at least one complete global batch")
+    # Fail during preflight, before an invalid schedule can start training.
+    _lr_reference_updates_per_epoch(cfg, updates)
     minimum_updates = cfg.get("minimum_updates", 0)
     planned_epochs = max(cfg["max_epochs"], math.ceil(minimum_updates / updates))
     planned_updates = planned_epochs * updates
@@ -44,9 +53,12 @@ def learning_rate_at_step(cfg, step, updates_per_epoch, next_lr):
     DP's LinearLR starts at 0.1 * base LR and reaches base LR at the beginning
     of warmup epoch 5 (zero-based epoch 4), then stays constant. We calculate
     directly from the completed update count so mid-epoch resume is exact.
+    An optional reference epoch length preserves the same update-indexed LR
+    curve when changing global batch size. It affects only this LR schedule;
+    data epochs, budget accounting and legacy plateau warmup stay unchanged.
     """
     if cfg.get("lr_schedule", "validation_plateau") == "constant_after_warmup":
-        epoch = step // updates_per_epoch
+        epoch = step // _lr_reference_updates_per_epoch(cfg, updates_per_epoch)
         warmup = cfg["warmup_epochs"]
         if warmup == 0 or epoch >= warmup:
             return cfg["learning_rate"]
@@ -62,3 +74,4 @@ def learning_rate_at_step(cfg, step, updates_per_epoch, next_lr):
         if step < warmup_updates
         else next_lr
     )
+

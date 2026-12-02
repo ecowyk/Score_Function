@@ -2,6 +2,8 @@
 
 Time-independent conditional score learning for ego-trajectory refinement with [Diffusion Planner](https://github.com/ZhengYinan-AIR/Diffusion-Planner).
 
+For the nuPlan S10-G **8 GPUs × 512 × accumulation 1** experiment with **244,398 fixed optimizer updates**, see the [batch4096 training and agent handoff](docs/nuplan_batch4096_1202.md).
+
 The model learns a fixed-noise-scale score from expert trajectories, conditioned on frozen scene and route features. At inference, it refines the ego future predicted by Diffusion Planner while keeping the current state and neighboring-agent predictions fixed.
 
 ## Method
@@ -286,3 +288,4 @@ score_function/
 ```
 
 Training and evaluation entry points are in the repository root. Launch scripts are in `scripts/`, configurations in `configs/`, and tests in `tests/`.
+
