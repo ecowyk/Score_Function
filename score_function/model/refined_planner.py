@@ -10,7 +10,16 @@ from score_function.utils.normalizer import denormalize_ego_future, normalize_eg
 
 class ScoreRefinedPlanner(nn.Module):
     def __init__(
-        self, base_model, score_branch, normalizer, sigma, gamma, steps, heading_projection=True
+        self,
+        base_model,
+        score_branch,
+        normalizer,
+        sigma,
+        gamma,
+        steps,
+        heading_projection=True,
+        near_horizon_ramp_steps=0,
+        near_horizon_ramp_mode="linear",
     ):
         super().__init__()
         self.base_model = base_model.eval().requires_grad_(False)
@@ -18,6 +27,8 @@ class ScoreRefinedPlanner(nn.Module):
         self.normalizer = normalizer
         self.sigma, self.gamma, self.steps = sigma, gamma, steps
         self.heading_projection = heading_projection
+        self.near_horizon_ramp_steps = near_horizon_ramp_steps
+        self.near_horizon_ramp_mode = near_horizon_ramp_mode
         self.last_refinement_trace = None
         self.record_trace = False
         self.last_baseline_ego = None
@@ -54,6 +65,8 @@ class ScoreRefinedPlanner(nn.Module):
                 if getattr(self.score_branch, "uses_neighbor_future", False)
                 else {}
             ),
+            near_horizon_ramp_steps=self.near_horizon_ramp_steps,
+            near_horizon_ramp_mode=self.near_horizon_ramp_mode,
         )
         revised = prediction.clone()
         revised[:, 0] = denormalize_ego_future(result, self.normalizer)

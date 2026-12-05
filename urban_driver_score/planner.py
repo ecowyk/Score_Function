@@ -15,6 +15,7 @@ from nuplan.planning.simulation.trajectory.interpolated_trajectory import Interp
 
 from score_function.model.refinement import refine_ego
 from score_function.utils.normalizer import denormalize_ego_future, normalize_ego_future
+from score_function.utils.temporal_weights import validate_temporal_ramp
 from urban_driver_score.geometry import physical_to_poses, sample_native
 
 LOG = logging.getLogger(__name__)
@@ -25,13 +26,19 @@ class UrbanDriverScorePlanner(AbstractPlanner):
 
     def __init__(self, model_config, checkpoint_path, score_config, score_checkpoint,
                  steps=20, gamma=.1, sigma=.1, heading_projection=True,
-                 audit_dir=None, device="cuda"):
+                 audit_dir=None, device="cuda",
+                 near_horizon_ramp_steps=0, near_horizon_ramp_mode="linear"):
         if steps not in (0, 20) or gamma != .1 or sigma != .1 or heading_projection is not True:
             raise ValueError("This adapter fixes K=20, gamma=0.1, sigma=0.1, projection=True; K=0 is check-only")
+        ramp_steps, ramp_mode = validate_temporal_ramp(
+            near_horizon_ramp_steps, near_horizon_ramp_mode, future_len=80
+        )
         self.model_config = model_config
         self.checkpoint_path = checkpoint_path
         self.score_config, self.score_checkpoint = score_config, score_checkpoint
         self.steps, self.gamma, self.sigma = steps, gamma, sigma
+        self.near_horizon_ramp_steps = ramp_steps
+        self.near_horizon_ramp_mode = ramp_mode
         self.audit_dir, self.device = audit_dir, device
         self._native = None
 
@@ -91,7 +98,9 @@ class UrbanDriverScorePlanner(AbstractPlanner):
         result, trace = refine_ego(
             self._score, initial, scene, route, self._args.state_normalizer,
             self.sigma, self.gamma, self.steps, heading_projection=True,
-            record_trace=not self._audited)
+            record_trace=not self._audited,
+            near_horizon_ramp_steps=self.near_horizon_ramp_steps,
+            near_horizon_ramp_mode=self.near_horizon_ramp_mode)
         if trace["completed_steps"] != self.steps:
             raise RuntimeError("Refinement did not execute all 20 steps")
         revised = denormalize_ego_future(result, self._args.state_normalizer)
@@ -102,6 +111,8 @@ class UrbanDriverScorePlanner(AbstractPlanner):
             directory.mkdir(parents=True, exist_ok=True)
             # One small audit per scenario, rather than tracing every frame.
             audit = dict(self._checkpoint_metadata, K=self.steps, gamma=self.gamma,
+                         near_horizon_ramp_steps=self.near_horizon_ramp_steps,
+                         near_horizon_ramp_mode=self.near_horizon_ramp_mode,
                          timestamp_us=ego.time_point.time_us,
                          native_pose_count=self.native_pose_count, score_pose_count=80,
                          completed_steps=trace["completed_steps"],

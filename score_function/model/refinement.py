@@ -12,6 +12,25 @@ from score_function.utils.normalizer import (
     heading_norm_deviation,
     project_heading,
 )
+from score_function.utils.temporal_weights import (
+    temporal_weight_values,
+    validate_temporal_ramp,
+)
+
+
+def build_temporal_weights(
+    future_len: int,
+    ramp_steps: int = 0,
+    ramp_mode: str = "linear",
+    *,
+    device=None,
+    dtype=None,
+) -> torch.Tensor | None:
+    """Build [1, future_len, 1] temporal update weights, or None when ramp is disabled."""
+    values = temporal_weight_values(future_len, ramp_steps, ramp_mode)
+    if values is None:
+        return None
+    return torch.tensor(values, device=device, dtype=dtype).view(1, future_len, 1)
 
 
 def _synchronize(tensor: torch.Tensor) -> None:
@@ -37,6 +56,8 @@ def refine_ego(
     record_trace: bool = True,
     neighbor_future: torch.Tensor | None = None,
     neighbor_valid: torch.Tensor | None = None,
+    near_horizon_ramp_steps: int = 0,
+    near_horizon_ramp_mode: str = "linear",
 ) -> tuple[torch.Tensor, dict]:
     """Apply exactly K updates x += gamma*sigma^2*s(x,C,R), without adding noise.
 
@@ -51,6 +72,11 @@ def refine_ego(
     if not isinstance(steps, int) or isinstance(steps, bool) or steps < 0:
         raise ValueError("steps must be a nonnegative integer")
     _validate_trajectory(initial_norm, "initial_norm")
+    validate_temporal_ramp(
+        near_horizon_ramp_steps,
+        near_horizon_ramp_mode,
+        future_len=int(initial_norm.shape[1]),
+    )
     disabled = gamma == 0 or steps == 0
     trace = {
         "sigma": float(sigma),
@@ -60,6 +86,8 @@ def refine_ego(
         "completed_steps": 0,
         "disabled": disabled,
         "heading_projection": bool(heading_projection),
+        "near_horizon_ramp_steps": int(near_horizon_ramp_steps),
+        "near_horizon_ramp_mode": str(near_horizon_ramp_mode),
         "trajectories": [initial_norm.cpu().tolist()] if record_trace else [],
         "scores": [],
         "score_norm": [],
@@ -82,6 +110,13 @@ def refine_ego(
     _synchronize(initial_norm)
     started = time.perf_counter()
     current = initial_norm
+    temporal_weights = build_temporal_weights(
+        int(initial_norm.shape[1]),
+        near_horizon_ramp_steps,
+        near_horizon_ramp_mode,
+        device=initial_norm.device,
+        dtype=initial_norm.dtype,
+    )
     for step in range(steps):
         _synchronize(current)
         step_started = time.perf_counter()
@@ -93,7 +128,10 @@ def refine_ego(
         score = score_branch(current, scene, route, **kwargs)
         if score.shape != current.shape or not torch.isfinite(score).all():
             raise ValueError(f"Invalid/nonfinite score at refinement step {step + 1}")
-        updated = current + gamma * sigma**2 * score
+        delta = gamma * sigma**2 * score
+        if temporal_weights is not None:
+            delta = delta * temporal_weights
+        updated = current + delta
         _validate_trajectory(updated, f"update at step {step + 1}")
         deviation = heading_norm_deviation(updated, normalizer)
         if heading_projection:

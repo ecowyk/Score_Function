@@ -16,6 +16,11 @@ Options (corresponding environment variable in parentheses):
   --name NAME         Experiment label, e.g. E05-L or S05-L (RUN_NAME; score_function)
   --steps N           Score refinement iterations, not diffusion steps (STEPS; 5)
   --gamma NUMBER      Refinement step factor; 0 disables refinement (GAMMA; 0.1)
+  --near-horizon-ramp-steps N
+                      Near-horizon ramp length in 0.1s steps, 0=disabled (RAMP_STEPS; 0)
+  --near-horizon-ramp-mode MODE
+                      Ramp curve: linear or cosine (RAMP_MODE; linear)
+  --reference-seed N  Optional override for score config reference_seed (REFERENCE_SEED; unset)
   --gpus LIST         Comma-separated available GPU IDs (EVAL_GPUS; existing mask or 0)
   --python PATH       Python in the prepared diffusion_planner environment (PY; python)
   --root PATH         Workspace containing data and Diffusion-Planner (ROOT; repo parent)
@@ -51,6 +56,9 @@ SCORE_CHECKPOINT="${SCORE_CHECKPOINT:-}"
 RUN_NAME="${RUN_NAME:-score_function}"
 STEPS="${STEPS:-5}"
 GAMMA="${GAMMA:-0.1}"
+RAMP_STEPS="${RAMP_STEPS:-0}"
+RAMP_MODE="${RAMP_MODE:-linear}"
+REFERENCE_SEED="${REFERENCE_SEED:-}"
 EVAL_GPUS="${EVAL_GPUS:-${CUDA_VISIBLE_DEVICES:-0}}"
 SPLIT="${SPLIT:-test14-hard}"
 CHALLENGE="${CHALLENGE:-closed_loop_nonreactive_agents}"
@@ -62,7 +70,7 @@ while (( $# )); do
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --dry-run) DRY_RUN=1; shift; continue ;;
-    --config|--checkpoint|--name|--steps|--gamma|--gpus|--python|--root|--split|--challenge|--gpu-fraction|--threads)
+    --config|--checkpoint|--name|--steps|--gamma|--near-horizon-ramp-steps|--near-horizon-ramp-mode|--reference-seed|--gpus|--python|--root|--split|--challenge|--gpu-fraction|--threads)
       (( $# >= 2 )) && [[ -n "$2" && "$2" != --* ]] || die "$1 requires a value." ;;
     *) die "Unknown option: $1 (use --help)." ;;
   esac
@@ -72,6 +80,9 @@ while (( $# )); do
     --name) RUN_NAME="$2" ;;
     --steps) STEPS="$2" ;;
     --gamma) GAMMA="$2" ;;
+    --near-horizon-ramp-steps) RAMP_STEPS="$2" ;;
+    --near-horizon-ramp-mode) RAMP_MODE="$2" ;;
+    --reference-seed) REFERENCE_SEED="$2" ;;
     --gpus) EVAL_GPUS="$2" ;;
     --python) PY="$2" ;;
     --root) ROOT="$2" ;;
@@ -90,6 +101,14 @@ done
 [[ "$RUN_NAME" =~ ^[A-Za-z0-9_-]+$ ]] || die '--name must contain only letters, digits, underscores or hyphens.'
 [[ "$STEPS" =~ ^[0-9]+$ ]] || die '--steps must be a nonnegative integer.'
 [[ "$GAMMA" =~ ^[0-9]+([.][0-9]+)?$ ]] || die '--gamma must be a nonnegative number, e.g. 0.1.'
+[[ "$RAMP_STEPS" =~ ^[0-9]+$ ]] && (( RAMP_STEPS <= 80 )) || die '--near-horizon-ramp-steps must be an integer in [0, 80].'
+case "$RAMP_MODE" in
+  linear|cosine) ;;
+  *) die '--near-horizon-ramp-mode must be linear or cosine.' ;;
+esac
+if [[ -n "$REFERENCE_SEED" ]]; then
+  [[ "$REFERENCE_SEED" =~ ^[0-9]+$ ]] || die '--reference-seed must be a nonnegative integer.'
+fi
 [[ "$SIM_GPU_FRACTION" =~ ^[0-9]+([.][0-9]+)?$ ]] || die '--gpu-fraction must be a number, e.g. 0.5.'
 [[ "$SIM_THREADS" =~ ^[1-9][0-9]*$ ]] || die '--threads must be a positive integer.'
 [[ -n "$EVAL_GPUS" && "$EVAL_GPUS" != ,* && "$EVAL_GPUS" != *, && "$EVAL_GPUS" != *,,* && "$EVAL_GPUS" != *[[:space:]]* ]] \
@@ -122,10 +141,23 @@ export PYTHONPATH="$CODE:$DP_DIR:$NUPLAN_DEVKIT_ROOT${PYTHONPATH:+:$PYTHONPATH}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-2}" MKL_NUM_THREADS="${MKL_NUM_THREADS:-2}"
 
 STAMP="$(date +%Y-%m-%d-%H-%M-%S)"
-RUN_LABEL="${RUN_NAME}_g${GAMMA//./}_k${STEPS}_${STAMP}"
+RAMP_TAG=""
+if (( RAMP_STEPS > 0 )); then
+  RAMP_TAG="_ramp${RAMP_STEPS}_${RAMP_MODE}"
+fi
+SEED_TAG=""
+if [[ -n "$REFERENCE_SEED" ]]; then
+  SEED_TAG="_s${REFERENCE_SEED}"
+fi
+RUN_LABEL="${RUN_NAME}_g${GAMMA//./}_k${STEPS}${RAMP_TAG}${SEED_TAG}_${STAMP}"
 EXPERIMENT_UID="score_function/$SPLIT/$RUN_LABEL"
 RESULT_DIR="$NUPLAN_EXP_ROOT/exp/simulation/$CHALLENGE/$EXPERIMENT_UID"
 HYDRA_CONFIG_DIR="$RESULT_DIR/code/score_function_hydra"
+
+REF_SEED_ARG="null"
+if [[ -n "$REFERENCE_SEED" ]]; then
+  REF_SEED_ARG="$REFERENCE_SEED"
+fi
 
 # Like the official DP launcher, set experiment_uid and let nuPlan construct
 # output_dir. The challenge remains in the path, which its aggregator requires.
@@ -140,6 +172,9 @@ CMD=(
   "planner.score_function_planner.gamma=$GAMMA"
   "planner.score_function_planner.steps=$STEPS"
   planner.score_function_planner.heading_projection=null
+  "planner.score_function_planner.near_horizon_ramp_steps=$RAMP_STEPS"
+  "planner.score_function_planner.near_horizon_ramp_mode=$RAMP_MODE"
+  "planner.score_function_planner.reference_seed=$REF_SEED_ARG"
   planner.score_function_planner.trace_dir=null
   "scenario_builder=$SCENARIO_BUILDER" "scenario_filter=$SPLIT"
   "group=$NUPLAN_EXP_ROOT/exp" "experiment_uid=$EXPERIMENT_UID"

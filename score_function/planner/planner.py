@@ -11,6 +11,7 @@ from score_function.utils.checkpoint import load_selected
 from score_function.utils.config import load_config
 from score_function.utils.planner_utils import load_planner_config, planner_identity
 from score_function.utils.sampling import planner_seed
+from score_function.utils.temporal_weights import validate_temporal_ramp
 from score_function.utils.train_utils import atomic_write, load_tensor, resolve_path
 
 
@@ -27,15 +28,29 @@ class ScoreFunctionPlanner(DiffusionPlanner):
         steps=None,
         heading_projection=None,
         trace_dir=None,
+        near_horizon_ramp_steps=None,
+        near_horizon_ramp_mode=None,
+        reference_seed=None,
     ):
         self.settings = load_config(score_config, root)
         for key, value in (
             ("gamma", gamma),
             ("steps", steps),
             ("heading_projection", heading_projection),
+            ("near_horizon_ramp_steps", near_horizon_ramp_steps),
+            ("near_horizon_ramp_mode", near_horizon_ramp_mode),
         ):
             if value is not None:
                 self.settings["refinement"][key] = value
+        validate_temporal_ramp(
+            self.settings["refinement"].get("near_horizon_ramp_steps", 0),
+            self.settings["refinement"].get("near_horizon_ramp_mode", "linear"),
+            future_len=80,
+        )
+        if reference_seed is not None:
+            if isinstance(reference_seed, bool) or not isinstance(reference_seed, int) or reference_seed < 0:
+                raise ValueError("reference_seed must be a nonnegative integer")
+            self.settings["reference_seed"] = reference_seed
         self.score_checkpoint = score_checkpoint
         self.trace_dir = Path(trace_dir) if trace_dir else None
         if (

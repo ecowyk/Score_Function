@@ -213,21 +213,28 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
     def __init__(self, config_path, checkpoint_path, score_config="unused",
                  score_checkpoint="unused", steps=0, gamma=.1, sigma=.1,
                  heading_projection=True, audit_dir=None, device="cuda", native_device="cuda",
-                 evaluation_seed=0, cfg_weight=1.0):
+                 evaluation_seed=0, cfg_weight=1.0,
+                 near_horizon_ramp_steps=0, near_horizon_ramp_mode="linear"):
         if native_device not in ("cpu", "cuda") or str(torch.device(device)) not in ("cpu", "cuda"):
             raise ValueError("Native and score devices must be cpu or cuda")
         if type(evaluation_seed) is not int or not 0 <= evaluation_seed < 2 ** 32:
             raise ValueError("evaluation_seed must be an integer in [0, 2**32)")
         cfg = validated_config(config_path, native_device, cfg_weight=cfg_weight)
         super().__init__(cfg, checkpoint_path, score_config, score_checkpoint,
-                         steps, gamma, sigma, heading_projection, audit_dir, device)
+                         steps, gamma, sigma, heading_projection, audit_dir, device,
+                         near_horizon_ramp_steps=near_horizon_ramp_steps,
+                         near_horizon_ramp_mode=near_horizon_ramp_mode)
         self.config_path = str(config_path)
         self.native_device = native_device
         self.evaluation_seed = evaluation_seed
         self.cfg_weight = cfg["model"]["cfg_weight"]
 
     def name(self):
-        return "FlowPlanner_S10G_K20" if self.steps else "FlowPlanner"
+        if not self.steps:
+            return "FlowPlanner"
+        if self.near_horizon_ramp_steps > 0:
+            return f"FlowPlanner_S10G_K{self.steps}_ramp{self.near_horizon_ramp_steps}"
+        return "FlowPlanner_S10G_K20"
 
     def initialize(self, initialization):
         # nuPlan seeds its driver but not each Ray worker task. Flow samples

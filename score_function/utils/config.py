@@ -7,6 +7,7 @@ import os
 import sys
 from pathlib import Path
 
+from score_function.utils.temporal_weights import validate_temporal_ramp
 from score_function.utils.train_utils import read_json, resolve_path
 
 METHOD = "score_function_v1"
@@ -161,6 +162,11 @@ def load_config(path, root=None, overrides=()):
         raise ValueError("Invalid refinement gamma/steps")
     if not isinstance(ref["heading_projection"], bool):
         raise ValueError("heading_projection must be boolean")
+    validate_temporal_ramp(
+        ref.get("near_horizon_ramp_steps", 0),
+        ref.get("near_horizon_ramp_mode", "linear"),
+        future_len=model["future_len"],
+    )
     if (
         config["smoke"]["frames"] < 1
         or config["smoke"]["updates"] < 1
