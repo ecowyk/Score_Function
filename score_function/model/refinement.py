@@ -9,15 +9,41 @@ import torch
 
 from score_function.utils.normalizer import (
     _validate_trajectory,
+    denormalize_ego_future,
     ego_statistics,
     heading_norm_deviation,
     project_heading,
 )
 from score_function.utils.progress_projection import validate_min_progress_ratio
+from score_function.utils.speed_gate import validate_speed_gate
 from score_function.utils.temporal_weights import (
     temporal_weight_values,
     validate_temporal_ramp,
 )
+
+
+def compute_planned_speed_mps(
+    initial_norm: torch.Tensor,
+    normalizer,
+    speed_horizon_steps: int = 10,
+    step_dt: float = 0.1,
+) -> torch.Tensor:
+    """Compute average planned path speed (m/s) from origin over first H steps [B]."""
+    _, horizon, dt = validate_speed_gate(
+        0.0,
+        speed_horizon_steps,
+        future_len=int(initial_norm.shape[1]),
+        step_dt=step_dt,
+    )
+    physical_xy = denormalize_ego_future(initial_norm, normalizer)[:, :horizon, :2]
+    origin = torch.zeros(
+        (physical_xy.shape[0], 1, 2),
+        device=physical_xy.device,
+        dtype=physical_xy.dtype,
+    )
+    seq = torch.cat([origin, physical_xy], dim=1)
+    seg_lengths = torch.linalg.vector_norm(seq[:, 1:] - seq[:, :-1], dim=-1)
+    return seg_lengths.sum(dim=1) / (float(horizon) * dt)
 
 
 def project_progress(
@@ -104,6 +130,8 @@ def refine_ego(
     near_horizon_ramp_steps: int = 0,
     near_horizon_ramp_mode: str = "linear",
     min_progress_ratio: float = 0.0,
+    min_speed_mps: float = 0.0,
+    speed_horizon_steps: int = 10,
 ) -> tuple[torch.Tensor, dict]:
     """Apply exactly K updates x += gamma*sigma^2*s(x,C,R), without adding noise.
 
@@ -124,6 +152,11 @@ def refine_ego(
         future_len=int(initial_norm.shape[1]),
     )
     min_progress_ratio = validate_min_progress_ratio(min_progress_ratio)
+    min_speed_mps, speed_horizon_steps, _ = validate_speed_gate(
+        min_speed_mps,
+        speed_horizon_steps,
+        future_len=int(initial_norm.shape[1]),
+    )
     disabled = gamma == 0 or steps == 0
     trace = {
         "sigma": float(sigma),
@@ -137,6 +170,10 @@ def refine_ego(
         "near_horizon_ramp_mode": str(near_horizon_ramp_mode),
         "min_progress_ratio": float(min_progress_ratio),
         "progress_projection_applied_steps": 0,
+        "min_speed_mps": float(min_speed_mps),
+        "speed_horizon_steps": int(speed_horizon_steps),
+        "initial_planned_speed_mps": None,
+        "speed_gated": False,
         "trajectories": [initial_norm.cpu().tolist()] if record_trace else [],
         "scores": [],
         "score_norm": [],
@@ -152,6 +189,18 @@ def refine_ego(
     if disabled:
         # In particular, do not round-trip normalization or project headings.
         return initial_norm, trace
+    active_mask = None
+    if min_speed_mps > 0.0:
+        planned_speed = compute_planned_speed_mps(
+            initial_norm, normalizer, speed_horizon_steps=speed_horizon_steps
+        )
+        trace["initial_planned_speed_mps"] = [float(v) for v in planned_speed.cpu().tolist()]
+        active_flags = planned_speed >= min_speed_mps
+        if not bool(active_flags.any().item()):
+            trace["speed_gated"] = True
+            return initial_norm, trace
+        if not bool(active_flags.all().item()):
+            active_mask = active_flags.view(-1, 1, 1)
     if getattr(score_branch, "training", False):
         raise ValueError("score_branch must be in eval mode for deterministic refinement")
     if not torch.isfinite(scene).all() or not torch.isfinite(route).all():
@@ -191,6 +240,8 @@ def refine_ego(
         deviation = heading_norm_deviation(updated, normalizer)
         if heading_projection:
             updated = project_heading(updated, normalizer, previous_norm=current)
+        if active_mask is not None:
+            updated = torch.where(active_mask, updated, initial_norm)
         _synchronize(updated)
         step_seconds = time.perf_counter() - step_started
         trace["score_norm"].append(_norm(score))

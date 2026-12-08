@@ -26,6 +26,7 @@ import analyze_reactive_failures as failure_diag
 import evaluate_flow_score_queue as flow_queue
 import evaluate_native_score_queue as shared
 from score_function.utils.progress_projection import validate_min_progress_ratio
+from score_function.utils.speed_gate import validate_speed_gate
 from score_function.utils.temporal_weights import VALID_RAMP_MODES, validate_temporal_ramp
 
 
@@ -42,11 +43,14 @@ def make_projected_config(
     ramp_steps: int,
     ramp_mode: str,
     min_progress_ratio: float,
+    min_speed_mps: float,
+    speed_horizon_steps: int,
     workers: int,
     seed: int,
 ) -> dict:
     validate_temporal_ramp(ramp_steps, ramp_mode, future_len=80)
     alpha = validate_min_progress_ratio(min_progress_ratio)
+    vmin, speed_h, _ = validate_speed_gate(min_speed_mps, speed_horizon_steps, future_len=80)
     cfg = shared.execution_config(base_cfg, out, workers)
     cfg.pop("model", None)
     cfg["seed"] = int(seed)
@@ -66,6 +70,8 @@ def make_projected_config(
             "near_horizon_ramp_steps": int(ramp_steps),
             "near_horizon_ramp_mode": str(ramp_mode),
             "min_progress_ratio": float(alpha),
+            "min_speed_mps": float(vmin),
+            "speed_horizon_steps": int(speed_h),
             "evaluation_seed": int(seed),
             "cfg_weight": float(cfg_weight),
             "device": "cuda",
@@ -91,6 +97,8 @@ def check_flexible_audits(
     expected_ramp_steps: int,
     expected_ramp_mode: str,
     expected_min_progress_ratio: float,
+    expected_min_speed_mps: float,
+    expected_speed_horizon_steps: int,
     expected_seed: int,
 ) -> None:
     paths = sorted((directory / "refinement_audit").glob("*.json"))
@@ -100,8 +108,10 @@ def check_flexible_audits(
         )
     for path in paths:
         audit = json.loads(path.read_text(encoding="utf-8"))
+        speed_gated = bool(audit.get("speed_gated", False))
+        expected_completed = 0 if (expected_min_speed_mps > 0.0 and speed_gated) else 20
         if (
-            audit.get("completed_steps") != 20
+            audit.get("completed_steps") != expected_completed
             or audit.get("K") != 20
             or audit.get("gamma") != 0.1
             or audit.get("sigma_score") != 0.1
@@ -109,7 +119,10 @@ def check_flexible_audits(
             or audit.get("weight_kind") != "ema"
             or audit.get("finite") is not True
         ):
-            raise ValueError(f"{path}: invalid K20 execution audit (expected epoch {expected_epoch})")
+            raise ValueError(
+                f"{path}: invalid K20 execution audit (expected epoch {expected_epoch}, "
+                f"completed_steps {expected_completed}, speed_gated={speed_gated})"
+            )
         if audit.get("native_pose_count") != 80 or audit.get("score_pose_count") != 80:
             raise ValueError(f"{path}: require native80 -> score80 Flow Planner refinement")
         if (
@@ -123,6 +136,10 @@ def check_flexible_audits(
             raise ValueError(f"{path}: near_horizon_ramp_mode mismatch")
         if abs(float(audit.get("min_progress_ratio", -1.0)) - expected_min_progress_ratio) > 1e-9:
             raise ValueError(f"{path}: min_progress_ratio mismatch")
+        if abs(float(audit.get("min_speed_mps", -1.0)) - expected_min_speed_mps) > 1e-9:
+            raise ValueError(f"{path}: min_speed_mps mismatch")
+        if audit.get("speed_horizon_steps") != expected_speed_horizon_steps:
+            raise ValueError(f"{path}: speed_horizon_steps mismatch")
 
 
 def validate_stage(
@@ -134,6 +151,8 @@ def validate_stage(
     expected_ramp_steps: int,
     expected_ramp_mode: str,
     expected_min_progress_ratio: float,
+    expected_min_speed_mps: float,
+    expected_speed_horizon_steps: int,
 ):
     result = shared.validate_reuse(directory, cfg, keys)
     check_flexible_audits(
@@ -143,6 +162,8 @@ def validate_stage(
         expected_ramp_steps=expected_ramp_steps,
         expected_ramp_mode=expected_ramp_mode,
         expected_min_progress_ratio=expected_min_progress_ratio,
+        expected_min_speed_mps=expected_min_speed_mps,
+        expected_speed_horizon_steps=expected_speed_horizon_steps,
         expected_seed=int(cfg["planner"]["flow_score"]["evaluation_seed"]),
     )
     return result
@@ -190,6 +211,18 @@ def main(argv: list[str] | None = None) -> int:
         default=0.0,
         help="Convex half-space progress floor alpha in [0, 1] (e.g. 0.9).",
     )
+    parser.add_argument(
+        "--min-speed-mps",
+        type=float,
+        default=0.0,
+        help="Standstill speed gate in m/s; skip score refinement below V (e.g. 1.5).",
+    )
+    parser.add_argument(
+        "--speed-horizon-steps",
+        type=int,
+        default=10,
+        help="Number of 0.1s future steps used to compute planned speed (default 10 = 1.0s).",
+    )
     parser.add_argument("--cfg-weight", type=float, choices=(1.0, 1.8), default=1.8)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--seed", type=int, default=None, help="Optional override; defaults to reference K0 seed.")
@@ -199,6 +232,7 @@ def main(argv: list[str] | None = None) -> int:
 
     validate_temporal_ramp(args.ramp_steps, args.ramp_mode, future_len=80)
     alpha = validate_min_progress_ratio(args.min_progress_ratio)
+    vmin, speed_h, _ = validate_speed_gate(args.min_speed_mps, args.speed_horizon_steps, future_len=80)
     reference_k0 = args.reference_k0.expanduser().resolve()
     out = args.output.expanduser().resolve()
 
@@ -219,6 +253,8 @@ def main(argv: list[str] | None = None) -> int:
         tag_parts.append(f"ramp{args.ramp_steps}_{args.ramp_mode}")
     if alpha > 0.0:
         tag_parts.append("prog" + f"{alpha:g}".replace(".", ""))
+    if vmin > 0.0:
+        tag_parts.append("vmin" + f"{vmin:g}".replace(".", "") + f"_h{speed_h}")
     run_tag = "_".join(tag_parts)
     refined_dir = out / run_tag
 
@@ -226,7 +262,8 @@ def main(argv: list[str] | None = None) -> int:
         f"REFERENCE K0: {reference_k0}\n"
         f"  scenarios={len(keys)}, K0={k0_score:.4f}, seed={seed}, observation={observation_target}\n"
         f"  score_checkpoint={score_checkpoint}\n"
-        f"  min_progress_ratio={alpha}, ramp_steps={args.ramp_steps} ({args.ramp_mode}), cfg_weight={args.cfg_weight}",
+        f"  min_speed_mps={vmin} (horizon={speed_h}), min_progress_ratio={alpha}, "
+        f"ramp_steps={args.ramp_steps} ({args.ramp_mode}), cfg_weight={args.cfg_weight}",
         flush=True,
     )
 
@@ -242,6 +279,8 @@ def main(argv: list[str] | None = None) -> int:
         ramp_steps=args.ramp_steps,
         ramp_mode=args.ramp_mode,
         min_progress_ratio=alpha,
+        min_speed_mps=vmin,
+        speed_horizon_steps=speed_h,
         workers=args.workers,
         seed=seed,
     )
@@ -259,9 +298,9 @@ def main(argv: list[str] | None = None) -> int:
     from score_function.model.refinement import refine_ego
 
     sig = inspect.signature(refine_ego).parameters
-    if "min_progress_ratio" not in sig:
+    if "min_speed_mps" not in sig:
         raise RuntimeError(
-            "Imported refine_ego lacks min_progress_ratio! "
+            "Imported refine_ego lacks min_speed_mps! "
             "Ensure CODE_ROOT precedes any legacy code in PYTHONPATH."
         )
 
@@ -291,6 +330,8 @@ def main(argv: list[str] | None = None) -> int:
             expected_ramp_steps=args.ramp_steps,
             expected_ramp_mode=args.ramp_mode,
             expected_min_progress_ratio=alpha,
+            expected_min_speed_mps=vmin,
+            expected_speed_horizon_steps=speed_h,
         )
         print(f"SMOKE PASS: {smoke_dir}", flush=True)
 
@@ -306,6 +347,8 @@ def main(argv: list[str] | None = None) -> int:
         expected_ramp_steps=args.ramp_steps,
         expected_ramp_mode=args.ramp_mode,
         expected_min_progress_ratio=alpha,
+        expected_min_speed_mps=vmin,
+        expected_speed_horizon_steps=speed_h,
     )
 
     print(

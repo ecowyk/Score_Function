@@ -21,6 +21,8 @@ class ScoreRefinedPlanner(nn.Module):
         near_horizon_ramp_steps=0,
         near_horizon_ramp_mode="linear",
         min_progress_ratio=0.0,
+        min_speed_mps=0.0,
+        speed_horizon_steps=10,
     ):
         super().__init__()
         self.base_model = base_model.eval().requires_grad_(False)
@@ -31,6 +33,8 @@ class ScoreRefinedPlanner(nn.Module):
         self.near_horizon_ramp_steps = near_horizon_ramp_steps
         self.near_horizon_ramp_mode = near_horizon_ramp_mode
         self.min_progress_ratio = min_progress_ratio
+        self.min_speed_mps = min_speed_mps
+        self.speed_horizon_steps = speed_horizon_steps
         self.last_refinement_trace = None
         self.record_trace = False
         self.last_baseline_ego = None
@@ -70,7 +74,12 @@ class ScoreRefinedPlanner(nn.Module):
             near_horizon_ramp_steps=self.near_horizon_ramp_steps,
             near_horizon_ramp_mode=self.near_horizon_ramp_mode,
             min_progress_ratio=self.min_progress_ratio,
+            min_speed_mps=self.min_speed_mps,
+            speed_horizon_steps=self.speed_horizon_steps,
         )
+        if trace.get("speed_gated", False):
+            self.last_refinement_trace = trace
+            return output
         revised = prediction.clone()
         revised[:, 0] = denormalize_ego_future(result, self.normalizer)
         self.last_refinement_trace = trace

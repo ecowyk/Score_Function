@@ -16,6 +16,7 @@ from nuplan.planning.simulation.trajectory.interpolated_trajectory import Interp
 from score_function.model.refinement import refine_ego
 from score_function.utils.normalizer import denormalize_ego_future, normalize_ego_future
 from score_function.utils.progress_projection import validate_min_progress_ratio
+from score_function.utils.speed_gate import validate_speed_gate
 from score_function.utils.temporal_weights import validate_temporal_ramp
 from urban_driver_score.geometry import physical_to_poses, sample_native
 
@@ -29,13 +30,17 @@ class UrbanDriverScorePlanner(AbstractPlanner):
                  steps=20, gamma=.1, sigma=.1, heading_projection=True,
                  audit_dir=None, device="cuda",
                  near_horizon_ramp_steps=0, near_horizon_ramp_mode="linear",
-                 min_progress_ratio=0.0):
+                 min_progress_ratio=0.0,
+                 min_speed_mps=0.0, speed_horizon_steps=10):
         if steps not in (0, 20) or gamma != .1 or sigma != .1 or heading_projection is not True:
             raise ValueError("This adapter fixes K=20, gamma=0.1, sigma=0.1, projection=True; K=0 is check-only")
         ramp_steps, ramp_mode = validate_temporal_ramp(
             near_horizon_ramp_steps, near_horizon_ramp_mode, future_len=80
         )
         progress_ratio = validate_min_progress_ratio(min_progress_ratio)
+        min_speed, speed_horizon, _ = validate_speed_gate(
+            min_speed_mps, speed_horizon_steps, future_len=80
+        )
         self.model_config = model_config
         self.checkpoint_path = checkpoint_path
         self.score_config, self.score_checkpoint = score_config, score_checkpoint
@@ -43,6 +48,8 @@ class UrbanDriverScorePlanner(AbstractPlanner):
         self.near_horizon_ramp_steps = ramp_steps
         self.near_horizon_ramp_mode = ramp_mode
         self.min_progress_ratio = progress_ratio
+        self.min_speed_mps = min_speed
+        self.speed_horizon_steps = speed_horizon
         self.audit_dir, self.device = audit_dir, device
         self._native = None
 
@@ -105,12 +112,21 @@ class UrbanDriverScorePlanner(AbstractPlanner):
             record_trace=not self._audited,
             near_horizon_ramp_steps=self.near_horizon_ramp_steps,
             near_horizon_ramp_mode=self.near_horizon_ramp_mode,
-            min_progress_ratio=self.min_progress_ratio)
-        if trace["completed_steps"] != self.steps:
-            raise RuntimeError("Refinement did not execute all 20 steps")
-        revised = denormalize_ego_future(result, self._args.state_normalizer)
-        poses = physical_to_poses(revised[0].detach().cpu().numpy())
-        trajectory = self._trajectory_from_poses(poses, current_input)
+            min_progress_ratio=self.min_progress_ratio,
+            min_speed_mps=self.min_speed_mps,
+            speed_horizon_steps=self.speed_horizon_steps)
+        speed_gated = bool(trace.get("speed_gated", False))
+        if speed_gated:
+            if trace["completed_steps"] != 0:
+                raise RuntimeError("Speed-gated refinement must execute 0 steps")
+            revised = physical
+            trajectory = native
+        else:
+            if trace["completed_steps"] != self.steps:
+                raise RuntimeError("Refinement did not execute all 20 steps")
+            revised = denormalize_ego_future(result, self._args.state_normalizer)
+            poses = physical_to_poses(revised[0].detach().cpu().numpy())
+            trajectory = self._trajectory_from_poses(poses, current_input)
         if not self._audited and self.audit_dir:
             directory = Path(self.audit_dir)
             directory.mkdir(parents=True, exist_ok=True)
@@ -120,13 +136,17 @@ class UrbanDriverScorePlanner(AbstractPlanner):
                          near_horizon_ramp_mode=self.near_horizon_ramp_mode,
                          min_progress_ratio=self.min_progress_ratio,
                          progress_projection_applied_steps=trace.get("progress_projection_applied_steps", 0),
+                         min_speed_mps=self.min_speed_mps,
+                         speed_horizon_steps=self.speed_horizon_steps,
+                         initial_planned_speed_mps=trace.get("initial_planned_speed_mps"),
+                         speed_gated=speed_gated,
                          timestamp_us=ego.time_point.time_us,
                          native_pose_count=self.native_pose_count, score_pose_count=80,
                          completed_steps=trace["completed_steps"],
                          finite=bool(torch.isfinite(revised).all()),
-                         mean_xy_change_m=float(torch.linalg.vector_norm(
+                         mean_xy_change_m=0.0 if speed_gated else float(torch.linalg.vector_norm(
                              revised[..., :2] - physical[..., :2], dim=-1).mean()),
-                         max_heading_unit_error=float((torch.linalg.vector_norm(
+                         max_heading_unit_error=0.0 if speed_gated else float((torch.linalg.vector_norm(
                              revised[..., 2:], dim=-1) - 1).abs().max()))
             (directory / (uuid4().hex + ".json")).write_text(json.dumps(audit, indent=2) + "\n")
             LOG.info("First-frame refinement audit: %s", audit)

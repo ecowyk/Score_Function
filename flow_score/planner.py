@@ -215,7 +215,8 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
                  heading_projection=True, audit_dir=None, device="cuda", native_device="cuda",
                  evaluation_seed=0, cfg_weight=1.0,
                  near_horizon_ramp_steps=0, near_horizon_ramp_mode="linear",
-                 min_progress_ratio=0.0):
+                 min_progress_ratio=0.0,
+                 min_speed_mps=0.0, speed_horizon_steps=10):
         if native_device not in ("cpu", "cuda") or str(torch.device(device)) not in ("cpu", "cuda"):
             raise ValueError("Native and score devices must be cpu or cuda")
         if type(evaluation_seed) is not int or not 0 <= evaluation_seed < 2 ** 32:
@@ -225,7 +226,9 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
                          steps, gamma, sigma, heading_projection, audit_dir, device,
                          near_horizon_ramp_steps=near_horizon_ramp_steps,
                          near_horizon_ramp_mode=near_horizon_ramp_mode,
-                         min_progress_ratio=min_progress_ratio)
+                         min_progress_ratio=min_progress_ratio,
+                         min_speed_mps=min_speed_mps,
+                         speed_horizon_steps=speed_horizon_steps)
         self.config_path = str(config_path)
         self.native_device = native_device
         self.evaluation_seed = evaluation_seed
@@ -240,6 +243,9 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
         if self.min_progress_ratio > 0.0:
             ratio_tag = f"{self.min_progress_ratio:g}".replace(".", "")
             suffix += f"_prog{ratio_tag}"
+        if self.min_speed_mps > 0.0:
+            speed_tag = f"{self.min_speed_mps:g}".replace(".", "")
+            suffix += f"_vmin{speed_tag}_h{self.speed_horizon_steps}"
         return f"FlowPlanner_S10G_K{self.steps}{suffix}" if suffix else "FlowPlanner_S10G_K20"
 
     def initialize(self, initialization):
