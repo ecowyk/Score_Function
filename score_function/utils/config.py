@@ -7,6 +7,7 @@ import os
 import sys
 from pathlib import Path
 
+from score_function.utils.progress_projection import validate_min_progress_ratio
 from score_function.utils.temporal_weights import validate_temporal_ramp
 from score_function.utils.train_utils import read_json, resolve_path
 
@@ -167,6 +168,7 @@ def load_config(path, root=None, overrides=()):
         ref.get("near_horizon_ramp_mode", "linear"),
         future_len=model["future_len"],
     )
+    validate_min_progress_ratio(ref.get("min_progress_ratio", 0.0))
     if (
         config["smoke"]["frames"] < 1
         or config["smoke"]["updates"] < 1

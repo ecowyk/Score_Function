@@ -9,13 +9,58 @@ import torch
 
 from score_function.utils.normalizer import (
     _validate_trajectory,
+    ego_statistics,
     heading_norm_deviation,
     project_heading,
 )
+from score_function.utils.progress_projection import validate_min_progress_ratio
 from score_function.utils.temporal_weights import (
     temporal_weight_values,
     validate_temporal_ramp,
 )
+
+
+def project_progress(
+    trajectory_norm: torch.Tensor,
+    initial_norm: torch.Tensor,
+    normalizer,
+    min_progress_ratio: float,
+) -> tuple[torch.Tensor, bool]:
+    """Exact Euclidean projection onto C_alpha(z_0) = {z: sum_t t*x_t >= alpha*sum_t t*x_{t,0}}.
+
+    Only active when min_progress_ratio > 0 and sum_t t*x_{t,0} > 0.
+    Modifies only normalized channel 0 (x); y and (cos, sin) stay bitwise unchanged.
+    """
+    alpha = validate_min_progress_ratio(min_progress_ratio)
+    if alpha == 0.0:
+        return trajectory_norm, False
+    if trajectory_norm.shape != initial_norm.shape:
+        raise ValueError("trajectory_norm and initial_norm must have identical shapes")
+    mean, std = ego_statistics(trajectory_norm, normalizer)
+    mu_x = mean[..., 0]  # [1, 1]
+    d_x = std[..., 0]  # [1, 1]
+    horizon = int(trajectory_norm.shape[1])
+    t_weights = torch.arange(
+        1, horizon + 1, device=trajectory_norm.device, dtype=trajectory_norm.dtype
+    ).view(1, horizon)
+    denom = float(horizon * (horizon + 1) * (2 * horizon + 1) // 6)
+    x_init = initial_norm[..., 0] * d_x + mu_x
+    x_curr = trajectory_norm[..., 0] * d_x + mu_x
+    p_init = (x_init * t_weights).sum(dim=1, keepdim=True)
+    p_curr = (x_curr * t_weights).sum(dim=1, keepdim=True)
+    deficit = torch.where(
+        p_init > 0.0,
+        (alpha * p_init - p_curr).clamp_min(0.0),
+        torch.zeros_like(p_curr),
+    )
+    applied = bool((deficit > 0.0).any().item())
+    if not applied:
+        return trajectory_norm, False
+    result = trajectory_norm.clone()
+    result[..., 0] = result[..., 0] + (deficit / (d_x * denom)) * t_weights
+    if not torch.isfinite(result).all():
+        raise ValueError("Progress projection produced nonfinite values")
+    return result, True
 
 
 def build_temporal_weights(
@@ -58,6 +103,7 @@ def refine_ego(
     neighbor_valid: torch.Tensor | None = None,
     near_horizon_ramp_steps: int = 0,
     near_horizon_ramp_mode: str = "linear",
+    min_progress_ratio: float = 0.0,
 ) -> tuple[torch.Tensor, dict]:
     """Apply exactly K updates x += gamma*sigma^2*s(x,C,R), without adding noise.
 
@@ -77,6 +123,7 @@ def refine_ego(
         near_horizon_ramp_mode,
         future_len=int(initial_norm.shape[1]),
     )
+    min_progress_ratio = validate_min_progress_ratio(min_progress_ratio)
     disabled = gamma == 0 or steps == 0
     trace = {
         "sigma": float(sigma),
@@ -88,6 +135,8 @@ def refine_ego(
         "heading_projection": bool(heading_projection),
         "near_horizon_ramp_steps": int(near_horizon_ramp_steps),
         "near_horizon_ramp_mode": str(near_horizon_ramp_mode),
+        "min_progress_ratio": float(min_progress_ratio),
+        "progress_projection_applied_steps": 0,
         "trajectories": [initial_norm.cpu().tolist()] if record_trace else [],
         "scores": [],
         "score_norm": [],
@@ -133,6 +182,12 @@ def refine_ego(
             delta = delta * temporal_weights
         updated = current + delta
         _validate_trajectory(updated, f"update at step {step + 1}")
+        if min_progress_ratio > 0.0:
+            updated, proj_applied = project_progress(
+                updated, initial_norm, normalizer, min_progress_ratio
+            )
+            if proj_applied:
+                trace["progress_projection_applied_steps"] += 1
         deviation = heading_norm_deviation(updated, normalizer)
         if heading_projection:
             updated = project_heading(updated, normalizer, previous_norm=current)

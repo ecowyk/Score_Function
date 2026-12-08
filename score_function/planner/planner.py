@@ -10,6 +10,7 @@ from score_function.model.refined_planner import ScoreRefinedPlanner
 from score_function.utils.checkpoint import load_selected
 from score_function.utils.config import load_config
 from score_function.utils.planner_utils import load_planner_config, planner_identity
+from score_function.utils.progress_projection import validate_min_progress_ratio
 from score_function.utils.sampling import planner_seed
 from score_function.utils.temporal_weights import validate_temporal_ramp
 from score_function.utils.train_utils import atomic_write, load_tensor, resolve_path
@@ -30,6 +31,7 @@ class ScoreFunctionPlanner(DiffusionPlanner):
         trace_dir=None,
         near_horizon_ramp_steps=None,
         near_horizon_ramp_mode=None,
+        min_progress_ratio=None,
         reference_seed=None,
     ):
         self.settings = load_config(score_config, root)
@@ -39,6 +41,7 @@ class ScoreFunctionPlanner(DiffusionPlanner):
             ("heading_projection", heading_projection),
             ("near_horizon_ramp_steps", near_horizon_ramp_steps),
             ("near_horizon_ramp_mode", near_horizon_ramp_mode),
+            ("min_progress_ratio", min_progress_ratio),
         ):
             if value is not None:
                 self.settings["refinement"][key] = value
@@ -47,6 +50,7 @@ class ScoreFunctionPlanner(DiffusionPlanner):
             self.settings["refinement"].get("near_horizon_ramp_mode", "linear"),
             future_len=80,
         )
+        validate_min_progress_ratio(self.settings["refinement"].get("min_progress_ratio", 0.0))
         if reference_seed is not None:
             if isinstance(reference_seed, bool) or not isinstance(reference_seed, int) or reference_seed < 0:
                 raise ValueError("reference_seed must be a nonnegative integer")

@@ -11,6 +11,7 @@ score_function_planner:
   heading_projection: true
   near_horizon_ramp_steps: 0
   near_horizon_ramp_mode: linear
+  min_progress_ratio: 0.0
   reference_seed: null
   trace_dir: /mnt/pai-hdd/wangyikai/outputs/score_function/nuplan_trace_run1
   past_trajectory_sampling:

@@ -20,6 +20,8 @@ Options (corresponding environment variable in parentheses):
                       Near-horizon ramp length in 0.1s steps, 0=disabled (RAMP_STEPS; 0)
   --near-horizon-ramp-mode MODE
                       Ramp curve: linear or cosine (RAMP_MODE; linear)
+  --min-progress-ratio ALPHA
+                      Convex half-space progress floor alpha in [0, 1], 0=off (MIN_PROGRESS_RATIO; 0.0)
   --reference-seed N  Optional override for score config reference_seed (REFERENCE_SEED; unset)
   --gpus LIST         Comma-separated available GPU IDs (EVAL_GPUS; existing mask or 0)
   --python PATH       Python in the prepared diffusion_planner environment (PY; python)
@@ -58,6 +60,7 @@ STEPS="${STEPS:-5}"
 GAMMA="${GAMMA:-0.1}"
 RAMP_STEPS="${RAMP_STEPS:-0}"
 RAMP_MODE="${RAMP_MODE:-linear}"
+MIN_PROGRESS_RATIO="${MIN_PROGRESS_RATIO:-0.0}"
 REFERENCE_SEED="${REFERENCE_SEED:-}"
 EVAL_GPUS="${EVAL_GPUS:-${CUDA_VISIBLE_DEVICES:-0}}"
 SPLIT="${SPLIT:-test14-hard}"
@@ -70,7 +73,7 @@ while (( $# )); do
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --dry-run) DRY_RUN=1; shift; continue ;;
-    --config|--checkpoint|--name|--steps|--gamma|--near-horizon-ramp-steps|--near-horizon-ramp-mode|--reference-seed|--gpus|--python|--root|--split|--challenge|--gpu-fraction|--threads)
+    --config|--checkpoint|--name|--steps|--gamma|--near-horizon-ramp-steps|--near-horizon-ramp-mode|--min-progress-ratio|--reference-seed|--gpus|--python|--root|--split|--challenge|--gpu-fraction|--threads)
       (( $# >= 2 )) && [[ -n "$2" && "$2" != --* ]] || die "$1 requires a value." ;;
     *) die "Unknown option: $1 (use --help)." ;;
   esac
@@ -82,6 +85,7 @@ while (( $# )); do
     --gamma) GAMMA="$2" ;;
     --near-horizon-ramp-steps) RAMP_STEPS="$2" ;;
     --near-horizon-ramp-mode) RAMP_MODE="$2" ;;
+    --min-progress-ratio) MIN_PROGRESS_RATIO="$2" ;;
     --reference-seed) REFERENCE_SEED="$2" ;;
     --gpus) EVAL_GPUS="$2" ;;
     --python) PY="$2" ;;
@@ -106,6 +110,8 @@ case "$RAMP_MODE" in
   linear|cosine) ;;
   *) die '--near-horizon-ramp-mode must be linear or cosine.' ;;
 esac
+[[ "$MIN_PROGRESS_RATIO" =~ ^[0-9]+([.][0-9]+)?$ ]] \
+  || die '--min-progress-ratio must be a number in [0, 1], e.g. 0.9.'
 if [[ -n "$REFERENCE_SEED" ]]; then
   [[ "$REFERENCE_SEED" =~ ^[0-9]+$ ]] || die '--reference-seed must be a nonnegative integer.'
 fi
@@ -145,11 +151,15 @@ RAMP_TAG=""
 if (( RAMP_STEPS > 0 )); then
   RAMP_TAG="_ramp${RAMP_STEPS}_${RAMP_MODE}"
 fi
+PROG_TAG=""
+if [[ "$MIN_PROGRESS_RATIO" != "0" && "$MIN_PROGRESS_RATIO" != "0.0" ]]; then
+  PROG_TAG="_prog${MIN_PROGRESS_RATIO//./}"
+fi
 SEED_TAG=""
 if [[ -n "$REFERENCE_SEED" ]]; then
   SEED_TAG="_s${REFERENCE_SEED}"
 fi
-RUN_LABEL="${RUN_NAME}_g${GAMMA//./}_k${STEPS}${RAMP_TAG}${SEED_TAG}_${STAMP}"
+RUN_LABEL="${RUN_NAME}_g${GAMMA//./}_k${STEPS}${RAMP_TAG}${PROG_TAG}${SEED_TAG}_${STAMP}"
 EXPERIMENT_UID="score_function/$SPLIT/$RUN_LABEL"
 RESULT_DIR="$NUPLAN_EXP_ROOT/exp/simulation/$CHALLENGE/$EXPERIMENT_UID"
 HYDRA_CONFIG_DIR="$RESULT_DIR/code/score_function_hydra"
@@ -174,6 +184,7 @@ CMD=(
   planner.score_function_planner.heading_projection=null
   "planner.score_function_planner.near_horizon_ramp_steps=$RAMP_STEPS"
   "planner.score_function_planner.near_horizon_ramp_mode=$RAMP_MODE"
+  "planner.score_function_planner.min_progress_ratio=$MIN_PROGRESS_RATIO"
   "planner.score_function_planner.reference_seed=$REF_SEED_ARG"
   planner.score_function_planner.trace_dir=null
   "scenario_builder=$SCENARIO_BUILDER" "scenario_filter=$SPLIT"

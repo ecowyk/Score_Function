@@ -20,6 +20,7 @@ class ScoreRefinedPlanner(nn.Module):
         heading_projection=True,
         near_horizon_ramp_steps=0,
         near_horizon_ramp_mode="linear",
+        min_progress_ratio=0.0,
     ):
         super().__init__()
         self.base_model = base_model.eval().requires_grad_(False)
@@ -29,6 +30,7 @@ class ScoreRefinedPlanner(nn.Module):
         self.heading_projection = heading_projection
         self.near_horizon_ramp_steps = near_horizon_ramp_steps
         self.near_horizon_ramp_mode = near_horizon_ramp_mode
+        self.min_progress_ratio = min_progress_ratio
         self.last_refinement_trace = None
         self.record_trace = False
         self.last_baseline_ego = None
@@ -67,6 +69,7 @@ class ScoreRefinedPlanner(nn.Module):
             ),
             near_horizon_ramp_steps=self.near_horizon_ramp_steps,
             near_horizon_ramp_mode=self.near_horizon_ramp_mode,
+            min_progress_ratio=self.min_progress_ratio,
         )
         revised = prediction.clone()
         revised[:, 0] = denormalize_ego_future(result, self.normalizer)

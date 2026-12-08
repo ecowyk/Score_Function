@@ -214,7 +214,8 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
                  score_checkpoint="unused", steps=0, gamma=.1, sigma=.1,
                  heading_projection=True, audit_dir=None, device="cuda", native_device="cuda",
                  evaluation_seed=0, cfg_weight=1.0,
-                 near_horizon_ramp_steps=0, near_horizon_ramp_mode="linear"):
+                 near_horizon_ramp_steps=0, near_horizon_ramp_mode="linear",
+                 min_progress_ratio=0.0):
         if native_device not in ("cpu", "cuda") or str(torch.device(device)) not in ("cpu", "cuda"):
             raise ValueError("Native and score devices must be cpu or cuda")
         if type(evaluation_seed) is not int or not 0 <= evaluation_seed < 2 ** 32:
@@ -223,7 +224,8 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
         super().__init__(cfg, checkpoint_path, score_config, score_checkpoint,
                          steps, gamma, sigma, heading_projection, audit_dir, device,
                          near_horizon_ramp_steps=near_horizon_ramp_steps,
-                         near_horizon_ramp_mode=near_horizon_ramp_mode)
+                         near_horizon_ramp_mode=near_horizon_ramp_mode,
+                         min_progress_ratio=min_progress_ratio)
         self.config_path = str(config_path)
         self.native_device = native_device
         self.evaluation_seed = evaluation_seed
@@ -232,9 +234,13 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
     def name(self):
         if not self.steps:
             return "FlowPlanner"
+        suffix = ""
         if self.near_horizon_ramp_steps > 0:
-            return f"FlowPlanner_S10G_K{self.steps}_ramp{self.near_horizon_ramp_steps}"
-        return "FlowPlanner_S10G_K20"
+            suffix += f"_ramp{self.near_horizon_ramp_steps}"
+        if self.min_progress_ratio > 0.0:
+            ratio_tag = f"{self.min_progress_ratio:g}".replace(".", "")
+            suffix += f"_prog{ratio_tag}"
+        return f"FlowPlanner_S10G_K{self.steps}{suffix}" if suffix else "FlowPlanner_S10G_K20"
 
     def initialize(self, initialization):
         # nuPlan seeds its driver but not each Ray worker task. Flow samples
@@ -275,8 +281,10 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
 
             cfg, state, self._score, self._args = load_score(
                 self.score_config, self.score_checkpoint, self.device)
-            if state["epoch"] != 529:
-                raise ValueError("Require the frozen S10-G final EMA at epoch 529")
+            if state["epoch"] not in (529, 1058):
+                raise ValueError(
+                    f"Require a frozen S10-G final EMA at epoch 529 or B4096 epoch 1058; found {state['epoch']}"
+                )
             self._encoder, self._route_encoder = load_conditions(cfg, self._args, self.device)
             self._processor = DataProcessor(self._args)
         self._checkpoint_metadata = {
