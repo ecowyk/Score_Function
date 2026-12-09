@@ -1,6 +1,7 @@
 """Read-only checkpoint loading compatible with the UrbanDriver torch 1.12 env."""
 
 import inspect
+import math
 from pathlib import Path
 
 import torch
@@ -30,8 +31,16 @@ def load_score(config_path, checkpoint_path, device):
         raise ValueError("Require the frozen S10-G final EMA checkpoint")
     if model_config(state["config"]["model"]) != model_config(cfg["model"]):
         raise ValueError("Score checkpoint/config architecture mismatch")
-    if state["sigma_score"] != .1 or cfg["training"]["sigma"] != .1:
-        raise ValueError("This run is fixed to S10-G sigma=0.1")
+    sigma_score = float(state["sigma_score"])
+    sigma_cfg = float(cfg["training"]["sigma"])
+    if (
+        not math.isfinite(sigma_score)
+        or sigma_score <= 0.0
+        or abs(sigma_score - sigma_cfg) > 1e-12
+    ):
+        raise ValueError(
+            f"Score checkpoint/config sigma mismatch or invalid: state={sigma_score}, cfg={sigma_cfg}"
+        )
     if (cfg["model"].get("parameterization", "score") != "score"
             or cfg["model"].get("neighbor_future", False)):
         raise ValueError("Require direct-score G without predicted-neighbor conditioning")

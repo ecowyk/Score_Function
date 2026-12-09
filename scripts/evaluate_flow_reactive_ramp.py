@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import inspect
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -40,6 +41,9 @@ def make_projected_config(
     score_checkpoint: Path,
     *,
     cfg_weight: float,
+    steps: int,
+    gamma: float,
+    sigma: float,
     ramp_steps: int,
     ramp_mode: str,
     min_progress_ratio: float,
@@ -51,6 +55,8 @@ def make_projected_config(
     validate_temporal_ramp(ramp_steps, ramp_mode, future_len=80)
     alpha = validate_min_progress_ratio(min_progress_ratio)
     vmin, speed_h, _ = validate_speed_gate(min_speed_mps, speed_horizon_steps, future_len=80)
+    if steps < 1 or not math.isfinite(gamma) or gamma <= 0.0 or not math.isfinite(sigma) or sigma <= 0.0:
+        raise ValueError(f"Invalid refinement params: steps={steps}, gamma={gamma}, sigma={sigma}")
     cfg = shared.execution_config(base_cfg, out, workers)
     cfg.pop("model", None)
     cfg["seed"] = int(seed)
@@ -63,9 +69,9 @@ def make_projected_config(
             "checkpoint_path": str(checkpoint),
             "score_config": str(score_config),
             "score_checkpoint": str(score_checkpoint),
-            "steps": 20,
-            "gamma": 0.1,
-            "sigma": 0.1,
+            "steps": int(steps),
+            "gamma": float(gamma),
+            "sigma": float(sigma),
             "heading_projection": True,
             "near_horizon_ramp_steps": int(ramp_steps),
             "near_horizon_ramp_mode": str(ramp_mode),
@@ -94,6 +100,9 @@ def check_flexible_audits(
     expected_count: int,
     *,
     expected_epoch: int,
+    expected_steps: int,
+    expected_gamma: float,
+    expected_sigma: float,
     expected_ramp_steps: int,
     expected_ramp_mode: str,
     expected_min_progress_ratio: float,
@@ -109,19 +118,20 @@ def check_flexible_audits(
     for path in paths:
         audit = json.loads(path.read_text(encoding="utf-8"))
         speed_gated = bool(audit.get("speed_gated", False))
-        expected_completed = 0 if (expected_min_speed_mps > 0.0 and speed_gated) else 20
+        expected_completed = 0 if (expected_min_speed_mps > 0.0 and speed_gated) else expected_steps
         if (
             audit.get("completed_steps") != expected_completed
-            or audit.get("K") != 20
-            or audit.get("gamma") != 0.1
-            or audit.get("sigma_score") != 0.1
+            or audit.get("K") != expected_steps
+            or abs(float(audit.get("gamma", -1.0)) - expected_gamma) > 1e-9
+            or abs(float(audit.get("sigma_score", -1.0)) - expected_sigma) > 1e-9
             or audit.get("epoch") != expected_epoch
             or audit.get("weight_kind") != "ema"
             or audit.get("finite") is not True
         ):
             raise ValueError(
-                f"{path}: invalid K20 execution audit (expected epoch {expected_epoch}, "
-                f"completed_steps {expected_completed}, speed_gated={speed_gated})"
+                f"{path}: invalid K{expected_steps} execution audit (expected epoch {expected_epoch}, "
+                f"sigma {expected_sigma}, gamma {expected_gamma}, completed_steps {expected_completed}, "
+                f"speed_gated={speed_gated})"
             )
         if audit.get("native_pose_count") != 80 or audit.get("score_pose_count") != 80:
             raise ValueError(f"{path}: require native80 -> score80 Flow Planner refinement")
@@ -148,6 +158,9 @@ def validate_stage(
     keys: list[tuple[str, str]],
     *,
     expected_epoch: int,
+    expected_steps: int,
+    expected_gamma: float,
+    expected_sigma: float,
     expected_ramp_steps: int,
     expected_ramp_mode: str,
     expected_min_progress_ratio: float,
@@ -159,6 +172,9 @@ def validate_stage(
         directory,
         len(keys),
         expected_epoch=expected_epoch,
+        expected_steps=expected_steps,
+        expected_gamma=expected_gamma,
+        expected_sigma=expected_sigma,
         expected_ramp_steps=expected_ramp_steps,
         expected_ramp_mode=expected_ramp_mode,
         expected_min_progress_ratio=expected_min_progress_ratio,
@@ -179,14 +195,22 @@ def infer_expected_count(reference_k0: Path) -> int:
     return int(len(report))
 
 
-def read_checkpoint_epoch(score_checkpoint: Path) -> int:
+def read_checkpoint_meta(score_checkpoint: Path, score_config: Path) -> tuple[int, float]:
+    from score_function.utils.config import load_config
     from urban_driver_score.runtime import load_cpu
 
+    cfg = load_config(score_config)
     state = load_cpu(score_checkpoint)
     epoch = int(state["epoch"])
     if epoch not in (529, 1058):
         raise ValueError(f"{score_checkpoint}: expected epoch 529 or 1058, got {epoch}")
-    return epoch
+    sigma_score = float(state["sigma_score"])
+    sigma_cfg = float(cfg["training"]["sigma"])
+    if not math.isfinite(sigma_score) or sigma_score <= 0.0 or abs(sigma_score - sigma_cfg) > 1e-12:
+        raise ValueError(
+            f"{score_checkpoint}: sigma mismatch/invalid (state={sigma_score}, cfg={sigma_cfg})"
+        )
+    return epoch, sigma_score
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -202,6 +226,14 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         required=True,
         help="Fresh output directory for this evaluation run.",
+    )
+    parser.add_argument("--steps", type=int, default=20, help="Score refinement steps K (default 20).")
+    parser.add_argument("--gamma", type=float, default=0.1, help="Refinement step factor gamma (default 0.1).")
+    parser.add_argument(
+        "--sigma",
+        type=float,
+        default=None,
+        help="Optional explicit sigma override check; defaults to reading sigma_score from checkpoint/config.",
     )
     parser.add_argument("--ramp-steps", type=int, default=0, help="Optional ramp steps in [0, 80] (default 0).")
     parser.add_argument("--ramp-mode", choices=VALID_RAMP_MODES, default="linear")
@@ -245,10 +277,32 @@ def main(argv: list[str] | None = None) -> int:
 
     expected_count = infer_expected_count(reference_k0)
     base_cfg, _, keys, k0_score = shared.read_result(reference_k0, expected_count)
+    ref_flow = base_cfg.get("planner", {}).get("flow_score")
+    if isinstance(ref_flow, dict):
+        if int(ref_flow.get("steps", 0)) != 0:
+            raise ValueError(f"{reference_k0}: reference K0 must have steps=0, got {ref_flow.get('steps')}")
+        if abs(float(ref_flow.get("cfg_weight", args.cfg_weight)) - float(args.cfg_weight)) > 1e-9:
+            raise ValueError(
+                f"{reference_k0}: reference K0 cfg_weight={ref_flow.get('cfg_weight')} != {args.cfg_weight}"
+            )
     seed = int(base_cfg["seed"]) if args.seed is None else int(args.seed)
     observation_target = str(base_cfg.get("observation", {}).get("_target_", ""))
 
-    tag_parts = ["S10G_K20"]
+    score_cfg_json = json.loads(score_config.read_text(encoding="utf-8"))
+    sigma_val = float(score_cfg_json["training"]["sigma"])
+    if args.sigma is not None and abs(float(args.sigma) - sigma_val) > 1e-12:
+        raise ValueError(f"--sigma={args.sigma} disagrees with score_config training.sigma={sigma_val}")
+
+    sigma_prefix = (
+        "S10G"
+        if abs(sigma_val - 0.1) <= 1e-9
+        else "S05G"
+        if abs(sigma_val - 0.05) <= 1e-9
+        else f"S{sigma_val:g}G".replace(".", "")
+    )
+    tag_parts = [f"{sigma_prefix}_K{args.steps}"]
+    if abs(args.gamma - 0.1) > 1e-9:
+        tag_parts.append("g" + f"{args.gamma:g}".replace(".", ""))
     if args.ramp_steps > 0:
         tag_parts.append(f"ramp{args.ramp_steps}_{args.ramp_mode}")
     if alpha > 0.0:
@@ -262,7 +316,8 @@ def main(argv: list[str] | None = None) -> int:
         f"REFERENCE K0: {reference_k0}\n"
         f"  scenarios={len(keys)}, K0={k0_score:.4f}, seed={seed}, observation={observation_target}\n"
         f"  score_checkpoint={score_checkpoint}\n"
-        f"  min_speed_mps={vmin} (horizon={speed_h}), min_progress_ratio={alpha}, "
+        f"  steps={args.steps}, gamma={args.gamma}, sigma={sigma_val}, "
+        f"min_speed_mps={vmin} (horizon={speed_h}), min_progress_ratio={alpha}, "
         f"ramp_steps={args.ramp_steps} ({args.ramp_mode}), cfg_weight={args.cfg_weight}",
         flush=True,
     )
@@ -276,6 +331,9 @@ def main(argv: list[str] | None = None) -> int:
         score_config,
         score_checkpoint,
         cfg_weight=args.cfg_weight,
+        steps=args.steps,
+        gamma=args.gamma,
+        sigma=sigma_val,
         ramp_steps=args.ramp_steps,
         ramp_mode=args.ramp_mode,
         min_progress_ratio=alpha,
@@ -293,7 +351,9 @@ def main(argv: list[str] | None = None) -> int:
     flow_queue.verify_flow_source(flow_code)
     flow_queue.load_flow_sampling(config_path, args.cfg_weight)
     flow_queue.native_preflight(config_path, flow_checkpoint, args.cfg_weight)
-    expected_epoch = read_checkpoint_epoch(score_checkpoint)
+    expected_epoch, ckpt_sigma = read_checkpoint_meta(score_checkpoint, score_config)
+    if abs(ckpt_sigma - sigma_val) > 1e-12:
+        raise ValueError(f"Checkpoint sigma {ckpt_sigma} != config sigma {sigma_val}")
 
     from score_function.model.refinement import refine_ego
 
@@ -327,6 +387,9 @@ def main(argv: list[str] | None = None) -> int:
             smoke_cfg,
             keys[:1],
             expected_epoch=expected_epoch,
+            expected_steps=args.steps,
+            expected_gamma=args.gamma,
+            expected_sigma=sigma_val,
             expected_ramp_steps=args.ramp_steps,
             expected_ramp_mode=args.ramp_mode,
             expected_min_progress_ratio=alpha,
@@ -344,6 +407,9 @@ def main(argv: list[str] | None = None) -> int:
         refined_cfg,
         keys,
         expected_epoch=expected_epoch,
+        expected_steps=args.steps,
+        expected_gamma=args.gamma,
+        expected_sigma=sigma_val,
         expected_ramp_steps=args.ramp_steps,
         expected_ramp_mode=args.ramp_mode,
         expected_min_progress_ratio=alpha,

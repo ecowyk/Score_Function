@@ -237,7 +237,17 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
     def name(self):
         if not self.steps:
             return "FlowPlanner"
+        sigma_prefix = (
+            "S10G"
+            if abs(self.sigma - 0.1) <= 1e-9
+            else "S05G"
+            if abs(self.sigma - 0.05) <= 1e-9
+            else f"S{self.sigma:g}G".replace(".", "")
+        )
         suffix = ""
+        if abs(self.gamma - 0.1) > 1e-9:
+            gamma_tag = f"{self.gamma:g}".replace(".", "")
+            suffix += f"_g{gamma_tag}"
         if self.near_horizon_ramp_steps > 0:
             suffix += f"_ramp{self.near_horizon_ramp_steps}"
         if self.min_progress_ratio > 0.0:
@@ -246,7 +256,7 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
         if self.min_speed_mps > 0.0:
             speed_tag = f"{self.min_speed_mps:g}".replace(".", "")
             suffix += f"_vmin{speed_tag}_h{self.speed_horizon_steps}"
-        return f"FlowPlanner_S10G_K{self.steps}{suffix}" if suffix else "FlowPlanner_S10G_K20"
+        return f"FlowPlanner_{sigma_prefix}_K{self.steps}{suffix}"
 
     def initialize(self, initialization):
         # nuPlan seeds its driver but not each Ray worker task. Flow samples
@@ -289,7 +299,11 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
                 self.score_config, self.score_checkpoint, self.device)
             if state["epoch"] not in (529, 1058):
                 raise ValueError(
-                    f"Require a frozen S10-G final EMA at epoch 529 or B4096 epoch 1058; found {state['epoch']}"
+                    f"Require a frozen G-score final EMA at epoch 529 or B4096 epoch 1058; found {state['epoch']}"
+                )
+            if abs(float(state["sigma_score"]) - float(self.sigma)) > 1e-12:
+                raise ValueError(
+                    f"Configured sigma={self.sigma} does not match checkpoint sigma_score={state['sigma_score']}"
                 )
             self._encoder, self._route_encoder = load_conditions(cfg, self._args, self.device)
             self._processor = DataProcessor(self._args)
@@ -302,8 +316,10 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
             native_device=self.native_device, score_device=self.device,
             evaluation_seed=self.evaluation_seed, seed_policy=SEED_POLICY,
         )
-        LOG.info("Flow Planner ready: 80 poses, 4 midpoint steps, CFG=%s; native %s, score %s, K20",
-                 self.cfg_weight, self.native_device, self.device)
+        LOG.info(
+            "Flow Planner ready: 80 poses, 4 midpoint steps, CFG=%s; native %s, score %s, K=%s, gamma=%s, sigma=%s",
+            self.cfg_weight, self.native_device, self.device, self.steps, self.gamma, self.sigma,
+        )
 
     @torch.no_grad()
     def compute_planner_trajectory(self, current_input):

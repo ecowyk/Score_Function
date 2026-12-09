@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 from pathlib import Path
 from uuid import uuid4
 
@@ -32,8 +33,23 @@ class UrbanDriverScorePlanner(AbstractPlanner):
                  near_horizon_ramp_steps=0, near_horizon_ramp_mode="linear",
                  min_progress_ratio=0.0,
                  min_speed_mps=0.0, speed_horizon_steps=10):
-        if steps not in (0, 20) or gamma != .1 or sigma != .1 or heading_projection is not True:
-            raise ValueError("This adapter fixes K=20, gamma=0.1, sigma=0.1, projection=True; K=0 is check-only")
+        if (
+            isinstance(steps, bool)
+            or not isinstance(steps, int)
+            or steps < 0
+            or isinstance(gamma, bool)
+            or not isinstance(gamma, (int, float))
+            or not math.isfinite(gamma)
+            or gamma <= 0.0
+            or isinstance(sigma, bool)
+            or not isinstance(sigma, (int, float))
+            or not math.isfinite(sigma)
+            or sigma <= 0.0
+            or heading_projection is not True
+        ):
+            raise ValueError(
+                "This adapter requires integer steps>=0, finite positive gamma/sigma, and heading_projection=True"
+            )
         ramp_steps, ramp_mode = validate_temporal_ramp(
             near_horizon_ramp_steps, near_horizon_ramp_mode, future_len=80
         )
@@ -84,10 +100,17 @@ class UrbanDriverScorePlanner(AbstractPlanner):
 
         cfg, state, self._score, self._args = load_score(
             self.score_config, self.score_checkpoint, self.device)
+        if abs(float(state["sigma_score"]) - float(self.sigma)) > 1e-12:
+            raise ValueError(
+                f"Configured sigma={self.sigma} does not match checkpoint sigma_score={state['sigma_score']}"
+            )
         self._encoder, self._route_encoder = load_conditions(cfg, self._args, self.device)
         self._processor = DataProcessor(self._args)
         self._checkpoint_metadata = {k: state[k] for k in ("epoch", "weight_kind", "sigma_score")}
-        LOG.info("UrbanDriver score ready: K=20 gamma=0.1 sigma=0.1; native16 -> score80; no DP sampling")
+        LOG.info(
+            "UrbanDriver score ready: K=%s gamma=%s sigma=%s; native16 -> score80; no DP sampling",
+            self.steps, self.gamma, self.sigma,
+        )
 
     def refine_native(self, native, current_input):
         # Return the *same object* before any interpolation, normalization,
@@ -123,7 +146,7 @@ class UrbanDriverScorePlanner(AbstractPlanner):
             trajectory = native
         else:
             if trace["completed_steps"] != self.steps:
-                raise RuntimeError("Refinement did not execute all 20 steps")
+                raise RuntimeError(f"Refinement did not execute all {self.steps} steps")
             revised = denormalize_ego_future(result, self._args.state_normalizer)
             poses = physical_to_poses(revised[0].detach().cpu().numpy())
             trajectory = self._trajectory_from_poses(poses, current_input)
