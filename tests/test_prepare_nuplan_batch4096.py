@@ -204,6 +204,30 @@ class PrepareNuplanBatch4096Tests(unittest.TestCase):
             self.assertFalse((args.experiment / "plan.json").exists())
             self.assertTrue((args.experiment / "prepare_failure.json").exists())
 
+    def test_supports_s05g_from_target_sigma_and_4gpu_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args, code, _, _, _ = fixture(tmp)
+            args.target_sigma = 0.05
+            plan = self.run_prepare(args, code)
+            config = prepare.read(args.experiment / "config.json")
+            self.assertEqual(config["training"]["sigma"], 0.05)
+            self.assertEqual(plan["name"], "nuplan-S05-G-b4096-u244398")
+            self.assertEqual(plan["run"], str((args.experiment / "runs/S05-G-b4096").resolve()))
+            self.assertEqual(plan["config_changes"]["sigma"], 0.05)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            args, code, cfg, info, _ = fixture(tmp)
+            cfg["training"]["sigma"] = 0.05
+            info["world_size"] = 4
+            info["gradient_accumulation"] = 2
+            write(args.source_run / "score/config.json", cfg)
+            write(args.source_run / "score/model_info.json", info)
+            plan = self.run_prepare(args, code)
+            config = prepare.read(args.experiment / "config.json")
+            self.assertEqual(config["training"]["sigma"], 0.05)
+            self.assertEqual(plan["name"], "nuplan-S05-G-b4096-u244398")
+            self.assertNotIn("sigma", plan["config_changes"])
+
 
 if __name__ == "__main__":
     unittest.main()

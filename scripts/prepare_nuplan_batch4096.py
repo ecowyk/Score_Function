@@ -36,10 +36,23 @@ def budget_module(path):
     return module
 
 
+ALLOWED_SIGMAS = (0.05, 0.1)
+
+
+def sigma_tag(sigma):
+    if abs(float(sigma) - 0.1) <= 1e-12:
+        return "S10-G"
+    if abs(float(sigma) - 0.05) <= 1e-12:
+        return "S05-G"
+    raise ValueError(f"Unsupported fixed sigma: {sigma!r}; expected one of {ALLOWED_SIGMAS}")
+
+
 def validate_reference(config, info, status, source_run):
     cfg, model = config["training"], config["model"]
+    if cfg.get("sigma") not in ALLOWED_SIGMAS:
+        raise ValueError(f"Expected source training.sigma in {ALLOWED_SIGMAS}, got {cfg.get('sigma')!r}")
     required = dict(
-        batch_size=2048, microbatch_size=256, sigma=0.1,
+        batch_size=2048, microbatch_size=256,
         learning_rate=5e-4, warmup_learning_rate=5e-5, warmup_epochs=5,
         ema_decay=0.999, weight_decay=0.01, gradient_clip=5.0,
         lr_schedule="constant_after_warmup", early_stopping=False,
@@ -47,7 +60,7 @@ def validate_reference(config, info, status, source_run):
     )
     for key, value in required.items():
         if cfg.get(key) != value:
-            raise ValueError(f"Expected actual S10-G training.{key}={value}, got {cfg.get(key)!r}")
+            raise ValueError(f"Expected actual reference training.{key}={value}, got {cfg.get(key)!r}")
     if (
         model.get("architecture") != "temporal_score_function"
         or model.get("parameterization", "score") != "score"
@@ -58,14 +71,25 @@ def validate_reference(config, info, status, source_run):
         or not cfg.get("data_augmentation", {}).get("enabled")
         or Path(config["output"]).resolve() != source_run
     ):
-        raise ValueError("Source must be the actual fixed-sigma, augmented S10-G run")
+        raise ValueError("Source must be an actual fixed-sigma, augmented G-score run")
     expected_info = dict(
-        world_size=8, global_batch=2048, microbatch_per_rank=256,
-        gradient_accumulation=1, updates_per_epoch=462, train_samples=947912,
+        global_batch=2048, microbatch_per_rank=256,
+        updates_per_epoch=462, train_samples=947912,
     )
     for key, value in expected_info.items():
         if info.get(key) != value:
             raise ValueError(f"Source model_info.{key} must equal {value}")
+    world_size = info.get("world_size")
+    accum = info.get("gradient_accumulation")
+    if (
+        world_size not in (4, 8)
+        or accum not in (1, 2)
+        or world_size * info["microbatch_per_rank"] * accum != 2048
+    ):
+        raise ValueError(
+            f"Source model_info world_size={world_size} / gradient_accumulation={accum} "
+            f"must multiply with microbatch_per_rank=256 to global_batch=2048"
+        )
     if (
         status.get("state") != "complete" or status.get("epoch") != 529
         or status.get("step") != 244398
@@ -75,10 +99,14 @@ def validate_reference(config, info, status, source_run):
         raise ValueError("Source must have completed all 529 epochs / 244398 updates")
 
 
-def make_config(original, run):
+def make_config(original, run, target_sigma=None):
     config = copy.deepcopy(original)
     config["output"] = config["paths"]["run_dir"] = str(run)
     config["training"].update(CHANGES)
+    if target_sigma is not None:
+        if target_sigma not in ALLOWED_SIGMAS:
+            raise ValueError(f"Unsupported target_sigma={target_sigma!r}; expected one of {ALLOWED_SIGMAS}")
+        config["training"]["sigma"] = float(target_sigma)
     return config
 
 
@@ -149,8 +177,14 @@ def prepare(args):
         )
         budget_path = frozen / "score_function/utils/training_budget.py"
         old_budget = budget_module(budget_path)
-        run = destination / "runs/S10-G-b4096"
-        config = make_config(original, run)
+        requested_sigma = getattr(args, "target_sigma", None)
+        effective_sigma = float(original["training"]["sigma"] if requested_sigma is None else requested_sigma)
+        label = sigma_tag(effective_sigma)
+        run = destination / f"runs/{label}-b4096"
+        config = make_config(original, run, target_sigma=requested_sigma)
+        config_changes = dict(CHANGES)
+        if effective_sigma != float(original["training"]["sigma"]):
+            config_changes["sigma"] = effective_sigma
         new_budget = budget_module(CODE / "score_function/utils/training_budget.py")
         budget = new_budget.training_budget(config["training"], info["train_samples"])
         if (budget["planned_epochs"], budget["planned_optimizer_updates"]) != (1058, 244398):
@@ -194,13 +228,13 @@ def prepare(args):
         runner = destination / "run.py"
         shutil.copy2(CODE / "scripts/run_nuplan_batch4096.py", runner)
         plan = dict(
-            schema_version=1, name="nuplan-S10-G-b4096-u244398", world_size=8,
+            schema_version=1, name=f"nuplan-{label}-b4096-u244398", world_size=8,
             code=str(frozen), config=str(config_path), run=str(run),
             expected=EXPECTED, code_sha256=actual, launcher_sha256=launcher_hashes,
             config_sha256=digest(config_path), reference_cache_sha256=provenance["cache_sha256"],
             runner_sha256=digest(runner), source_run=str(source_run),
             source_metadata_sha256=reference_hashes, source_origins=origins,
-            source_changes=changed, config_changes=CHANGES,
+            source_changes=changed, config_changes=config_changes,
             lr_equal_at_every_optimizer_step=True, training_budget=budget,
             from_scratch=True, evaluation_checkpoint="score/final_ema.pt",
         )
@@ -221,6 +255,8 @@ def main():
         "/home/data/wyk/outputs/score_aligned_1004/S10_G_batch4096_20261202"))
     parser.add_argument("--source-code", type=Path, action="append", default=[],
                         help="Additional directories containing the original score_function sources")
+    parser.add_argument("--target-sigma", type=float, choices=ALLOWED_SIGMAS, default=None,
+                        help="Optional fixed sigma override (e.g. 0.05 to prepare S05-G-b4096 from S10-G provenance)")
     parser.add_argument("--python", default=sys.executable)
     prepare(parser.parse_args())
 

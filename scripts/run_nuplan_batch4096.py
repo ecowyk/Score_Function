@@ -178,7 +178,8 @@ require(checkpoint['epoch'] == status['epoch'] == expected['epochs'] and
 presentations = expected['global_batch'] * expected['optimizer_updates']
 require(checkpoint.get('sample_presentations') == status.get('sample_presentations') == presentations
         == budget['planned_sample_presentations'], 'Final sample presentation count mismatch')
-require(checkpoint.get('sigma_score') == cfg['training']['sigma'] == 0.1,
+require(checkpoint.get('sigma_score') == cfg['training']['sigma'] and
+        cfg['training']['sigma'] in (0.05, 0.1),
         'Final checkpoint sigma mismatch')
 require(checkpoint.get('method') == cfg['method'] and checkpoint.get('schema_version') == 1,
         'Final checkpoint method/schema mismatch')
@@ -262,7 +263,11 @@ def run(args):
             ]
             if args.resume:
                 command.append("--resume")
-            print("Starting nuPlan S10-G: 8 GPUs x 512 x accumulation1; 244398 updates.", flush=True)
+            print(
+                f"Starting {plan.get('name', 'nuPlan G-b4096')}: "
+                "8 GPUs x 512 x accumulation1; 244398 updates.",
+                flush=True,
+            )
             subprocess.run(command, cwd=plan["code"], env=clean_env(plan["code"], devices), check=True)
         if digest(plan_path) != plan_hash:
             raise ValueError("Experiment plan changed while running")
