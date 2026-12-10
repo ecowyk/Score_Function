@@ -34,6 +34,7 @@ def load_config(path, root=None, overrides=()):
     config = copy.deepcopy(read_json(path))
     # Materialize the default before applying CLI overrides to legacy configs.
     config["model"] = model_config(config["model"])
+    config["model"].setdefault("num_blocks", 1)
     config["refinement"].setdefault("speed_gate_mode", "all")
     for expression in overrides:
         key, value = expression.split("=", 1)

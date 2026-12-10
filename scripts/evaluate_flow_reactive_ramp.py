@@ -311,9 +311,8 @@ def read_checkpoint_meta(score_checkpoint: Path, score_config: Path) -> tuple[in
 
     cfg = load_config(score_config)
     state = load_cpu(score_checkpoint)
-    epoch = int(state["epoch"])
-    if epoch not in (529, 1058):
-        raise ValueError(f"{score_checkpoint}: expected epoch 529 or 1058, got {epoch}")
+    from flow_score.planner import validate_final_epoch
+    epoch = validate_final_epoch(state, cfg)
     sigma_score = float(state["sigma_score"])
     sigma_cfg = float(cfg["training"]["sigma"])
     if not math.isfinite(sigma_score) or sigma_score <= 0.0 or abs(sigma_score - sigma_cfg) > 1e-12:

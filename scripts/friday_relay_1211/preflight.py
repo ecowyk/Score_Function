@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """5-second pure-CPU preflight check before launching the Friday 3-task auto-relay."""
+import argparse
 import json
 import math
 from pathlib import Path
@@ -54,7 +55,7 @@ def check_models():
     from score_function.model.score_branch import ScoreFunctionBranch
 
     x = torch.randn(2, 80, 4)
-    c = torch.randn(2, 32, 192)
+    c = torch.randn(2, 107, 192)
     r = torch.randn(2, 192)
 
     m1 = ScoreFunctionBranch(hidden_dim=192, num_heads=6, context_dim=192, temporal_attention=True, num_blocks=1)
@@ -71,16 +72,21 @@ def check_models():
     print(f"[OK] Models verified: 1-block 192d = {p1/1e6:.2f}M params | 4-block 256d = {p4/1e6:.2f}M params")
 
 
-def check_server_assets():
+def check_server_assets(tasks):
     import copy, tempfile
+    deep_source = B2048_SCORE if (B2048_SCORE / "config.json").is_file() else B4096_SCORE
     for label, sdir in (("B4096", B4096_SCORE), ("B2048", B2048_SCORE)):
+        wsd = f"{label.lower()}_wsd" in tasks
+        deep = "deep4x256" in tasks and sdir == deep_source
+        if not (wsd or deep):
+            continue
         cfg_p = sdir / "config.json"
         last_p = sdir / "last.pt"
         ok_cfg = cfg_p.is_file()
         ok_last = last_p.is_file()
-        print(f"[{'OK' if (ok_cfg and ok_last) else 'WARN'}] {label}: config={ok_cfg} last.pt={ok_last} ({sdir})")
-        if label == "B4096" and not (ok_cfg and ok_last):
-            raise FileNotFoundError(f"Missing required B4096 files under {sdir}")
+        if not ok_cfg or (wsd and not ok_last):
+            raise FileNotFoundError(f"{label}: config={ok_cfg} last.pt={ok_last} ({sdir})")
+        print(f"[OK] {label} required source files found ({sdir})")
         if ok_cfg:
             base_cfg = load_config(str(cfg_p), str(ROOT))
             # Dry-run validate WSD and Deep config schemas
@@ -109,6 +115,7 @@ def check_server_assets():
     print("[OK] WSD & Deep4x256 config schemas validated via load_config()")
 
     inputs_cands = [
+        EXP / "friday_relay_1211/inputs.json",
         EXP / "b4096_vmin0_rest8_1210/inputs.json",
         EXP / "b4096_launch_gate_1210/inputs.json",
     ]
@@ -125,9 +132,16 @@ def check_server_assets():
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tasks", default="b4096_wsd,b2048_wsd,deep4x256")
+    parser.add_argument("--gpus")
+    parser.add_argument("--no-wait", action="store_true")
+    tasks = set(parser.parse_args().tasks.split(","))
+    if not tasks <= {"b4096_wsd", "b2048_wsd", "deep4x256"}:
+        parser.error("Unknown or empty task name")
     check_schedules()
     check_models()
-    check_server_assets()
+    check_server_assets(tasks)
     print("[PREFLIGHT PASS] All Friday relay checks passed.")
 
 

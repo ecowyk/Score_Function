@@ -6,6 +6,7 @@
 """
 import argparse
 import copy
+from collections import deque
 import fcntl
 import hashlib
 import json
@@ -107,13 +108,15 @@ def load_inputs():
 
 
 def wait_for_previous_queue():
-    if not WAIT_LOCK.exists():
-        print(f"[WAIT] No lock file at {WAIT_LOCK}; starting immediately.", flush=True)
-        return
     print(f"[WAIT] Waiting for {WAIT_LOCK} to be released by b4096_vmin0_rest8_1210...", flush=True)
-    with WAIT_LOCK.open("a") as f:
+    with WAIT_LOCK.open("r+") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
-        fcntl.flock(f, fcntl.LOCK_UN)
+        for key in EVAL_CELLS:
+            if key.endswith("_NR") or "_val_" in key:
+                receipt = WAIT_LOCK.parent / "cells" / key / "done.json"
+                record = read_json(receipt) if receipt.is_file() else {}
+                if record.get("state") != "complete" or record.get("key") != key:
+                    raise RuntimeError(f"Previous queue released its lock with {key} incomplete: {receipt}")
     print("[WAIT] Previous queue lock released! Waiting 15s for Ray cleanup...", flush=True)
     time.sleep(15)
 
@@ -208,15 +211,16 @@ def build_train_config(spec):
         raise ValueError(f"Unknown mode: {spec['mode']}")
 
     out_cfg = run_root / "train_config.json"
-    if not out_cfg.is_file():
+    if out_cfg.is_file():
+        if read_json(out_cfg) != cfg:
+            raise ValueError(f"Existing relay training config differs: {out_cfg}")
+    else:
         atomic_json(out_cfg, cfg)
     return out_cfg
 
 
 def export_final_ema(score_dir):
     final_ema = score_dir / "final_ema.pt"
-    if final_ema.is_file():
-        return final_ema
     import torch
     from score_function.utils.config import METHOD
     from score_function.utils.train_utils import atomic_write, load_tensor
@@ -242,20 +246,47 @@ def export_final_ema(score_dir):
         "criterion": "final_epoch_ema_export",
         "cache_sha256": provenance["cache_sha256"],
     }
+    if final_ema.is_file():
+        existing = load_tensor(final_ema)
+        weights = existing.get("score_branch", {})
+        if (any(existing.get(k) != v for k, v in exported.items() if k != "score_branch")
+                or weights.keys() != ckpt["ema_branch"].keys()
+                or any(not torch.equal(weights[k], v) for k, v in ckpt["ema_branch"].items())):
+            raise ValueError(f"Existing {final_ema} differs from completed training")
+        return final_ema
     atomic_write(final_ema, exported, tensor=True)
     print(f"[EXPORT] Wrote {final_ema} (epoch={ckpt['epoch']}, step={ckpt['step']}, val_dsm_ema={val_dsm})", flush=True)
     return final_ema
 
 
-def run_training(spec, gpu_str):
+def run_child(cmd, cwd, env, lock):
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, pass_fds=(lock.fileno(),), start_new_session=True)
+    try:
+        return proc.wait()
+    except BaseException:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+            proc.wait(timeout=30)
+        except (ProcessLookupError, subprocess.TimeoutExpired):
+            pass
+        # The launcher can exit while its simulation child still holds a GPU.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+        raise
+
+
+def run_training(spec, gpu_str, lock):
     run_root = Path(spec["run_root"]).resolve()
     score_dir = run_root / "score"
+    cfg_file = build_train_config(spec)
     status_file = score_dir / "status.json"
     if status_file.is_file() and read_json(status_file).get("state") == "complete":
         print(f"[TRAIN] Already complete: {spec['name']} ({score_dir})", flush=True)
         return score_dir / "config.json", export_final_ema(score_dir)
 
-    cfg_file = build_train_config(spec)
     resume = (score_dir / "last.pt").is_file()
     py = str(ROOT / "envs/diffusion_planner/bin/python")
     cmd = [
@@ -273,17 +304,19 @@ def run_training(spec, gpu_str):
         env.pop(k, None)
     env["PYTHONPATH"] = f"{REPO}:{ROOT / 'Diffusion-Planner'}:{ROOT / 'nuplan-devkit'}"
     print(f"[TRAIN] Starting {spec['name']} (resume={resume}): {' '.join(cmd)}", flush=True)
-    subprocess.run(cmd, cwd=str(REPO), env=env, check=True)
+    rc = run_child(cmd, str(REPO), env, lock)
+    if rc:
+        raise subprocess.CalledProcessError(rc, cmd)
     return score_dir / "config.json", export_final_ema(score_dir)
 
 
 def eval_runtime(key, ids, score_cfg, score_ckpt):
     flow = key.startswith("flow_")
-    devkit = (ROOT / "nuplan-devkit").resolve()
-    flow_code = (ROOT / "Flow-Planner").resolve()
-    dp_code = (ROOT / "Diffusion-Planner").resolve()
-    data = (ROOT / "dataset/nuplan").resolve()
-    maps = (data / "maps").resolve()
+    devkit = Path(os.environ.get("NUPLAN_DEVKIT_ROOT", ROOT / "nuplan-devkit")).resolve()
+    flow_code = Path(os.environ.get("FLOW_CODE", ROOT / "Flow-Planner")).resolve()
+    dp_code = Path(os.environ.get("DP_DIR", ROOT / "Diffusion-Planner")).resolve()
+    data = Path(os.environ.get("NUPLAN_DATA_ROOT", ROOT / "dataset/nuplan")).resolve()
+    maps = Path(os.environ.get("NUPLAN_MAPS_ROOT", data / "maps")).resolve()
     env = os.environ.copy()
     env.update(
         UD_ROOT=str(ROOT),
@@ -316,20 +349,32 @@ def eval_runtime(key, ids, score_cfg, score_ckpt):
 def eval_worker(task_name, key, score_cfg_str, score_ckpt_str, attempt_str, workers):
     import evaluate_native_score_queue as shared
     from urban_driver_score.runtime import load_cpu
-    import pandas as pd
+    import inputs1210 as assets
+    from vmin0_rest8_1210.queue_vmin0 import match_simulation, output_paths_safe
 
     score_cfg = Path(score_cfg_str).resolve()
     score_ckpt = Path(score_ckpt_str).resolve()
     attempt = Path(attempt_str).resolve()
     row = read_json(OUT / "inputs.json")[key]
     state = load_cpu(score_ckpt)
-    expected_epoch = int(state["epoch"])
+    task = next(s for s in prepare_task_specs(workers) if s["name"] == task_name)
+    expected_epoch = task["max_epochs"]
+    expected_steps = expected_epoch * (231 if task["batch_size"] == 4096 else 462)
+    if (state.get("epoch") != expected_epoch or state.get("step") != expected_steps
+            or state.get("weight_kind") != "ema" or state.get("criterion") != "final_epoch_ema_export"):
+        raise ValueError(f"{key}: wrong final EMA for {task_name}")
+    family, split, kind = key.split("_")
+    count = assets.COHORTS[split]
     ref = Path(row["k0"])
-    saved = shared.load_saved_config(ref)
-    count = len(pd.read_parquet(ref / saved.get("runner_report_file", "runner_report.parquet")))
     base, _, keys, k0_score = shared.read_result(ref, count)
-    if not keys or not math.isclose(k0_score, float(row["k0_score"]), abs_tol=0.00011, rel_tol=0):
-        raise ValueError(f"{key}: K0 score mismatch")
+    prior, _, prior_keys, all_score = shared.read_result(Path(row["all"]), count)
+    if (assets._labels(ref, base) != (family, "k0", kind)
+            or assets._labels(Path(row["all"]), prior) != (family, "all", kind)
+            or prior_keys != keys
+            or not math.isclose(k0_score, float(row["k0_score"]), abs_tol=0.00011, rel_tol=0)
+            or not math.isclose(all_score, float(row["all_score"]), abs_tol=0.00011, rel_tol=0)):
+        raise ValueError(f"{key}: invalid historical cohort, planner, protocol, or score")
+    match_simulation(shared, base, prior)
 
     is_flow = key.startswith("flow_")
     run = attempt / (FLOW_RUN_TAG if is_flow else "simulation_run")
@@ -356,33 +401,34 @@ def eval_worker(task_name, key, score_cfg_str, score_ckpt_str, attempt_str, work
             min_speed_mps=1.5, speed_horizon_steps=10, speed_gate_mode="all",
             workers=workers, seed=SEED,
         )
-        if not run.exists():
-            rc = flow.main([
-                "--reference-k0", str(ref),
-                "--output", str(attempt),
-                "--cfg-weight", "1.8",
-                "--seed", str(SEED),
-                "--steps", "20",
-                "--gamma", "0.1",
-                "--sigma", "0.1",
-                "--min-speed-mps", "1.5",
-                "--speed-horizon-steps", "10",
-                "--speed-gate-mode", "all",
-                "--workers", str(workers),
-                "--skip-smoke",
-            ])
-            if rc:
-                raise RuntimeError(f"Flow runner returned {rc}")
-        result = shared.validate_reuse(run, cfg, keys)
-        flow.check_flexible_audits(
-            run, len(keys),
-            expected_epoch=expected_epoch, expected_steps=20, expected_gamma=0.1, expected_sigma=0.1,
-            expected_ramp_steps=0, expected_ramp_mode="linear", expected_min_progress_ratio=0.0,
-            expected_min_speed_mps=1.5, expected_speed_horizon_steps=10, expected_speed_gate_mode="all",
-            expected_seed=SEED, expected_cfg_weight=1.8,
-        )
+        flow.flow_queue.verify_flow_source(Path(os.environ["FLOW_CODE"]))
+        flow.flow_queue.load_flow_sampling(flow_cfg, 1.8)
+        flow.flow_queue.native_preflight(flow_cfg, native_ckpt, 1.8)
+        cfg.update(number_of_gpus_allocated_per_simulation=0.125,
+                   number_of_cpus_allocated_per_simulation=2, max_callback_workers=4)
+        cfg["scenario_builder"]["max_workers"] = min(16, workers * 2)
+        cfg["worker"]["threads_per_node"] = min(120, workers * 15)
     else:
+        from score_function.utils.config import load_config
+        from score_function.utils.planner_utils import planner_identity
+        for archived in (base, prior):
+            native = next(iter(archived["planner"].values()))
+            if planner_identity(load_config(native["score_config"], native.get("root"))) != state["planner"]:
+                raise ValueError(f"{key}: frozen DP assets differ from the evaluated checkpoint")
         cfg = shared.execution_config(base, run, workers)
+        # Keep the DP resource profile already exercised on this server.
+        old_run = Path(row["v0"]) if row.get("v0") else Path(row["all"])
+        rest8_receipt = WAIT_LOCK.parent / "cells" / key / "done.json"
+        if rest8_receipt.is_file():
+            old_run = Path(read_json(rest8_receipt)["run"])
+        resources = shared.load_saved_config(old_run)
+        for name in ("number_of_gpus_allocated_per_simulation", "number_of_cpus_allocated_per_simulation",
+                     "max_callback_workers", "disable_callback_parallelization"):
+            if name in resources:
+                cfg[name] = resources[name]
+        for group, name in (("scenario_builder", "max_workers"), ("worker", "threads_per_node")):
+            if resources[group].get(name) is not None:
+                cfg[group][name] = resources[group][name]
         planner = next(iter(cfg["planner"].values()))
         planner.update(
             EVAL_PARAMS,
@@ -400,10 +446,19 @@ def eval_worker(task_name, key, score_cfg_str, score_ckpt_str, attempt_str, work
             num_scenarios_per_type=None,
             limit_total_scenarios=None,
         )
-        if not run.exists():
-            entry = Path(os.environ["NUPLAN_DEVKIT_ROOT"]) / "nuplan/planning/script/run_simulation.py"
-            shared.run_simulation(cfg, run, entry, os.environ.copy())
-        result = shared.validate_reuse(run, cfg, keys)
+    output_paths_safe(cfg, run)
+    if not run.exists():
+        entry = Path(os.environ["NUPLAN_DEVKIT_ROOT"]) / "nuplan/planning/script/run_simulation.py"
+        shared.run_simulation(cfg, run, entry, os.environ.copy())
+    result = shared.validate_reuse(run, cfg, keys)
+    if is_flow:
+        flow.check_flexible_audits(
+            run, len(keys),
+            expected_epoch=expected_epoch, expected_steps=20, expected_gamma=0.1, expected_sigma=0.1,
+            expected_ramp_steps=0, expected_ramp_mode="linear", expected_min_progress_ratio=0.0,
+            expected_min_speed_mps=1.5, expected_speed_horizon_steps=10, expected_speed_gate_mode="all",
+            expected_seed=SEED, expected_cfg_weight=1.8,
+        )
 
     score = float(result[3])
     receipt = dict(
@@ -411,6 +466,8 @@ def eval_worker(task_name, key, score_cfg_str, score_ckpt_str, attempt_str, work
         task=task_name,
         key=key,
         epoch=expected_epoch,
+        fingerprints=dict(config_sha256=file_hash(score_cfg), checkpoint_sha256=file_hash(score_ckpt),
+                          inputs_sha256=file_hash(OUT / "inputs.json")),
         score=score,
         k0_score=float(row["k0_score"]),
         old_score=float(row["old_score"]),
@@ -431,10 +488,21 @@ def eval_worker(task_name, key, score_cfg_str, score_ckpt_str, attempt_str, work
 
 def run_eval_cells(spec, score_cfg, score_ckpt, ids, lock):
     task_dir = OUT / "eval" / spec["name"]
-    for key in EVAL_CELLS:
+    fingerprints = dict(config_sha256=file_hash(score_cfg), checkpoint_sha256=file_hash(score_ckpt),
+                        inputs_sha256=file_hash(OUT / "inputs.json"))
+    pending = deque((key, False) for key in EVAL_CELLS)
+    failed = []
+    while pending:
+        key, retry = pending.popleft()
         cell_dir = task_dir / key
         done_file = cell_dir / "done.json"
         if done_file.is_file():
+            record = read_json(done_file)
+            if (record.get("task") != spec["name"] or record.get("key") != key
+                    or record.get("state") != "complete"
+                    or record.get("fingerprints") != fingerprints
+                    or not Path(record["run"]).is_dir()):
+                raise ValueError(f"Stale or incomplete evaluation receipt: {done_file}")
             print(f"[EVAL SKIP] {spec['name']}/{key} already complete", flush=True)
             continue
         cell_dir.mkdir(parents=True, exist_ok=True)
@@ -448,17 +516,16 @@ def run_eval_cells(spec, score_cfg, score_ckpt, ids, lock):
             str(py), "-u", str(Path(__file__).resolve()),
             "_eval_worker", spec["name"], key, str(score_cfg), str(score_ckpt), str(attempt), str(len(ids)),
         ]
-        proc = subprocess.Popen(cmd, cwd=cwd, env=env, pass_fds=(lock.fileno(),), start_new_session=True)
-        try:
-            rc = proc.wait()
-        except BaseException:
-            if proc.poll() is None:
-                os.killpg(proc.pid, signal.SIGTERM)
-                proc.wait(timeout=30)
-            raise
-        if rc != 0:
-            raise RuntimeError(f"Eval failed for {spec['name']}/{key} (rc={rc})")
+        rc = run_child(cmd, cwd, env, lock)
+        if rc != 0 or not done_file.is_file():
+            print(f"[EVAL FAIL] {spec['name']}/{key} (rc={rc}, attempt={num})", flush=True)
+            if retry:
+                failed.append(key)
+            else:
+                pending.append((key, True))
         write_summary()
+    if failed:
+        raise RuntimeError(f"{spec['name']}: incomplete cells after retry: {', '.join(failed)}")
 
 
 def write_summary():
@@ -481,6 +548,8 @@ def write_summary():
         if hist:
             best_row = min(hist, key=lambda r: r["val_dsm_ema"])
             best_str = f"**{best_row['val_dsm_ema']:.6f}** (E{best_row['epoch']})"
+            if "ema" in init_v and init_v["ema"] < best_row["val_dsm_ema"]:
+                best_str = f"**{init_v['ema']:.6f}** (E0)"
             fin_str = f"{hist[-1]['val_dsm_ema']:.6f} (E{hist[-1]['epoch']})"
         else:
             best_str, fin_str = "—", "—"
@@ -534,7 +603,9 @@ def write_summary():
             )
 
     text = "\n".join(lines) + "\n"
-    (OUT / "SUMMARY.md").write_text(text, encoding="utf-8")
+    tmp = OUT / "SUMMARY.md.tmp"
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, OUT / "SUMMARY.md")
     print(f"[SUMMARY] Updated {OUT / 'SUMMARY.md'}", flush=True)
 
 
@@ -563,25 +634,33 @@ def main():
             raise KeyboardInterrupt(f"received signal {sig}")
 
         signal.signal(signal.SIGTERM, stopped)
+        selected = set(args.tasks.split(","))
+        available = prepare_task_specs(len(ids))
+        unknown = selected - {s["name"] for s in available}
+        if unknown:
+            parser.error(f"Unknown tasks: {sorted(unknown)}")
         load_inputs()
         if not args.no_wait:
             wait_for_previous_queue()
 
-        selected = set(args.tasks.split(","))
-        specs = [s for s in prepare_task_specs(len(ids)) if s["name"] in selected]
+        specs = [s for s in available if s["name"] in selected]
+        failed = []
         write_summary()
         for spec in specs:
             print(f"\n================ TASK: {spec['name']} ({spec['title']}) ================", flush=True)
             try:
-                score_cfg, score_ckpt = run_training(spec, args.gpus)
+                score_cfg, score_ckpt = run_training(spec, args.gpus, lock)
                 write_summary()
                 run_eval_cells(spec, score_cfg, score_ckpt, ids, lock)
                 write_summary()
             except Exception as exc:
+                failed.append(spec["name"])
                 print(f"[ERROR] Task {spec['name']} failed: {exc}", flush=True)
                 traceback.print_exc()
                 write_summary()
                 continue
+        if failed:
+            raise SystemExit(f"Relay incomplete, failed tasks: {', '.join(failed)}; see {OUT / 'SUMMARY.md'}")
         print(f"\nFRIDAY RELAY FINISHED -> {OUT / 'SUMMARY.md'}", flush=True)
 
 

@@ -144,8 +144,24 @@ def _train(config, output, device, resume, stop_after_updates, model_factory):
         init_state = load_tensor(cfg["init_from_checkpoint"])
         if init_state.get("planner") != identity:
             raise ValueError("init_from_checkpoint frozen Planner differs from current config")
-        if abs(float(init_state.get("sigma_score", -1.0)) - float(cfg["sigma"])) > 1e-12:
+        if not math.isclose(float(init_state.get("sigma_score", -1)), cfg["sigma"], rel_tol=0, abs_tol=1e-12):
             raise ValueError("init_from_checkpoint sigma_score differs from current config")
+        if cfg.get("lr_schedule") == "cosine_decay":
+            if init_state.get("finished") is not True or not all(
+                init_state.get(key) for key in ("score_branch", "ema_branch", "optimizer")
+            ):
+                raise ValueError("Cosine cooldown requires a completed last.pt with raw, EMA and optimizer")
+            source = init_state["config"]
+            source_budget = training_budget(source["training"], len(training))
+            if (
+                init_state.get("method") != METHOD
+                or init_state.get("ego_normalizer") != normalizer
+                or model_config(source["model"]) != config["model"]
+                or source["training"]["batch_size"] != batch_size
+                or init_state["epoch"] != source_budget["planned_epochs"]
+                or init_state["step"] != source_budget["planned_optimizer_updates"]
+            ):
+                raise ValueError("Cooldown source architecture, batch, normalizer or completed budget differs")
         model.load_state_dict(init_state["score_branch"], strict=True)
     wrapped = (
         DistributedDataParallel(
@@ -329,7 +345,7 @@ def _train(config, output, device, resume, stop_after_updates, model_factory):
             device,
             description="Initial validation",
         )
-        if init_state is not None and "ema_branch" in init_state:
+        if init_state is not None and "ema_branch" in init_state and initial["ema"] <= initial["raw"]:
             best = initial["ema"]
             publish_best("ema", best)
         else:

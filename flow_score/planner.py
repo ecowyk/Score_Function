@@ -204,6 +204,19 @@ def preflight_model(config_path, checkpoint_path, device="cpu", *, cfg_weight=1.
     return metadata
 
 
+def validate_final_epoch(state, cfg):
+    """Allow the historical final epochs and explicitly budgeted final EMA exports."""
+    epoch = state.get("epoch")
+    if type(epoch) is int and epoch in (529, 1058):
+        return epoch
+    training = cfg["training"]
+    if (type(epoch) is not int or epoch < 1 or epoch != training.get("max_epochs")
+            or state.get("weight_kind") != "ema" or state.get("criterion") != "final_epoch_ema_export"
+            or training.get("lr_schedule") not in ("cosine_decay", "warmup_cosine")):
+        raise ValueError(f"Unexpected final score checkpoint epoch {epoch}")
+    return epoch
+
+
 class FlowScorePlanner(UrbanDriverScorePlanner):
     """Official stochastic Flow Planner; optionally refine its final ego path."""
 
@@ -300,10 +313,7 @@ class FlowScorePlanner(UrbanDriverScorePlanner):
 
             cfg, state, self._score, self._args = load_score(
                 self.score_config, self.score_checkpoint, self.device)
-            if state["epoch"] not in (529, 1058):
-                raise ValueError(
-                    f"Require a frozen G-score final EMA at epoch 529 or B4096 epoch 1058; found {state['epoch']}"
-                )
+            validate_final_epoch(state, cfg)
             if abs(float(state["sigma_score"]) - float(self.sigma)) > 1e-12:
                 raise ValueError(
                     f"Configured sigma={self.sigma} does not match checkpoint sigma_score={state['sigma_score']}"

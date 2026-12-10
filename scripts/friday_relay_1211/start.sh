@@ -16,10 +16,11 @@ export NUPLAN_EXP_ROOT=$root/dataset/nuplan/exp
 export PYTHONPATH="$repo:$repo/scripts:$repo/scripts/launch_gate_1210:${FLOW_CODE:-$root/Flow-Planner}:$root/Diffusion-Planner:$NUPLAN_DEVKIT_ROOT:$root/tuplan_garage${PYTHONPATH:+:$PYTHONPATH}"
 
 echo "=== Running 5-second CPU preflight check ==="
-CUDA_VISIBLE_DEVICES="" "$py" "$dir/preflight.py"
+CUDA_VISIBLE_DEVICES="" "$py" "$dir/preflight.py" "$@"
+(cd "$repo" && CUDA_VISIBLE_DEVICES="" "$root/envs/flow_planner/bin/python" -c 'from flow_score.planner import validate_final_epoch; from flow_planner.planner import FlowPlanner; import evaluate_flow_reactive_ramp')
 
 mkdir -p "$out/logs"
-log="$out/logs/relay_$(date +%Y%m%d_%H%M%S).log"
+log=$(mktemp "$out/logs/relay_$(date +%Y%m%d_%H%M%S)_XXXXXX.log")
 nohup "$py" -u "$dir/relay.py" "$@" >"$log" 2>&1 </dev/null &
 pid=$!
 sleep 2
