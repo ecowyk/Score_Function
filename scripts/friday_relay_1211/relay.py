@@ -107,17 +107,54 @@ def load_inputs():
     raise FileNotFoundError("Could not find inputs.json from previous queue")
 
 
+def orchestrator_status(root):
+    # The server launcher appends ALL DONE even when a cell failed; require its
+    # final summary as well. SUMMARY.json is overwritten in place while running.
+    try:
+        with (root / "orchestrator.log").open("rb") as log:
+            end = log.seek(0, os.SEEK_END)
+            log.seek(max(0, end - 8192))
+            tail = log.read().rstrip().splitlines()
+        terminal = bool(tail and re.fullmatch(rb"\[[^\]]+\] ALL DONE", tail[-1]))
+        summary = read_json(root / "SUMMARY.json")
+        scores = summary.get("scores") if isinstance(summary, dict) else None
+    except (FileNotFoundError, json.JSONDecodeError):
+        return False, "waiting for orchestrator.log and a readable SUMMARY.json"
+    if not isinstance(scores, dict):
+        return False, "waiting for scores in SUMMARY.json"
+    keys = [f"{planner}_{split}{mode}" for planner in ("DP", "Flow")
+            for split in ("hard", "random", "val") for mode in ("R", "NR")]
+    missing = [k for k in keys if type(scores.get(k)) not in (int, float)
+               or not 0 <= scores[k] <= 100]
+    if missing:
+        detail = "ALL DONE but missing scores" if terminal else "waiting for scores"
+        return False, f"{detail}: {', '.join(missing)} ({12 - len(missing)}/12)"
+    return terminal, "12/12 scores; " + ("ALL DONE" if terminal else "waiting for final ALL DONE")
+
+
 def wait_for_previous_queue():
-    print(f"[WAIT] Waiting for {WAIT_LOCK} to be released by b4096_vmin0_rest8_1210...", flush=True)
-    with WAIT_LOCK.open("r+") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        for key in EVAL_CELLS:
-            if key.endswith("_NR") or "_val_" in key:
-                receipt = WAIT_LOCK.parent / "cells" / key / "done.json"
-                record = read_json(receipt) if receipt.is_file() else {}
-                if record.get("state") != "complete" or record.get("key") != key:
-                    raise RuntimeError(f"Previous queue released its lock with {key} incomplete: {receipt}")
-    print("[WAIT] Previous queue lock released! Waiting 15s for Ray cleanup...", flush=True)
+    root = WAIT_LOCK.parent
+    if (root / "orchestrator.py").is_file():
+        last_status = None
+        while True:
+            ready, status = orchestrator_status(root)
+            if status != last_status:
+                print(f"[WAIT] {root}: {status}", flush=True)
+                last_status = status
+            if ready:
+                break
+            time.sleep(60)
+    else:
+        print(f"[WAIT] Waiting for {WAIT_LOCK} to be released by b4096_vmin0_rest8_1210...", flush=True)
+        with WAIT_LOCK.open("r") as f:
+            fcntl.flock(f, fcntl.LOCK_SH)
+            for key in EVAL_CELLS:
+                if key.endswith("_NR") or "_val_" in key:
+                    receipt = root / "cells" / key / "done.json"
+                    record = read_json(receipt) if receipt.is_file() else {}
+                    if record.get("state") != "complete" or record.get("key") != key:
+                        raise RuntimeError(f"Previous queue released its lock with {key} incomplete: {receipt}")
+    print("[WAIT] Previous queue finished; waiting 15s for Ray cleanup...", flush=True)
     time.sleep(15)
 
 
