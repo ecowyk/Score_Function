@@ -13,6 +13,7 @@ sys.path.insert(0, str(REPO))
 
 from score_function.utils.config import load_config, model_config
 from score_function.utils.training_budget import learning_rate_at_step, training_budget
+from scripts.fork_g_continuation import verify_training_cache
 from scripts.friday_relay_1211 import relay
 from scripts.prepare_nuplan_batch4096 import validate_reference
 
@@ -75,8 +76,7 @@ def check_server_assets(tasks, num_gpus):
             validate_reference(source, info, relay.read_json(score / "status.json"), score.parent)
             if source["training"]["sigma"] != 0.1:
                 raise ValueError("Full deep training needs the original S10-G sigma=0.1 reference")
-            if relay.file_hash(cfg["cache"]) != relay.read_json(score / "provenance.json")["cache_sha256"]:
-                raise ValueError("Full deep training cache differs from the original S10-G cache")
+            verify_training_cache(cfg, relay.read_json(score / "provenance.json")["cache_sha256"])
             tr = cfg["training"]
             if tr != source["training"]:
                 raise ValueError("Full deep run must inherit the B2048 training settings")

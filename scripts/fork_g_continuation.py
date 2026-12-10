@@ -53,9 +53,14 @@ def _cache_identity(config, provenance, state):
              "Cache frozen planner identity changed")
     _require(index["metadata"]["ego_normalizer"] == state["ego_normalizer"],
              "Cache normalizer changed")
+    return verify_training_cache(config, provenance["cache_sha256"])
+
+
+def verify_training_cache(config, expected_sha256):
+    """Reproduce the dataset digest recorded by train.py without reading every shard."""
+    index_path = Path(config["cache"])
     clean_hash = file_hash(index_path)
     augmentation = config["training"].get("data_augmentation", {})
-    candidates = [clean_hash]
     if augmentation.get("enabled"):
         from score_function.data_process import online_training
 
@@ -67,13 +72,19 @@ def _cache_identity(config, provenance, state):
             augmentation=augmentation,
         )
         candidates = [fingerprint(protocol)]
-        manifest = resolve_path(config, "manifest")
-        if manifest.is_file():
-            protocol["raw_manifest_fallback"] = file_hash(manifest)
-            candidates.append(fingerprint(protocol))
-    _require(provenance["cache_sha256"] in candidates,
-             "Actual cache/manifest/augmentation identity changed")
-    return provenance["cache_sha256"]
+        if expected_sha256 not in candidates:
+            manifest = resolve_path(config, "manifest")
+            if manifest.is_file():
+                protocol["raw_manifest_fallback"] = file_hash(manifest)
+                candidates.append(fingerprint(protocol))
+    else:
+        candidates = [clean_hash]
+    if expected_sha256 not in candidates:
+        raise ValueError(
+            f"Training cache identity mismatch for {index_path}: "
+            f"archived={expected_sha256}, index={clean_hash}, computed={candidates}"
+        )
+    return expected_sha256
 
 
 def _expanded_rank_states(state, config, target_world):
