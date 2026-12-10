@@ -35,8 +35,8 @@ class ScoreFunctionPlanner(DiffusionPlanner):
         min_progress_ratio=None,
         min_speed_mps=None,
         speed_horizon_steps=None,
-        speed_gate_mode=None,
         reference_seed=None,
+        speed_gate_mode=None,
     ):
         self.settings = load_config(score_config, root)
         for key, value in (

@@ -163,6 +163,9 @@ def evaluation_signature(cfg):
              "simulation_time_controller", "simulation_history_buffer_duration", "simulation_metric")
     signature = {name: copy.deepcopy(cfg.get(name)) for name in names}
     planner = signature["planner"]
+    for wrapper in planner.values():
+        if isinstance(wrapper, dict) and wrapper.get("_target_") == "flow_score.planner.FlowScorePlanner":
+            wrapper.setdefault("speed_gate_mode", "all")
     if "native_score" in planner:
         wrapper = planner["native_score"]
         signature["native_device"] = wrapper["native_device"]

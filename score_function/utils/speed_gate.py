@@ -120,10 +120,9 @@ def should_gate_speed(
     speed_gate_mode: str = "all",
 ) -> bool:
     """Return True if refinement should be skipped for this proposal."""
+    validate_speed_gate_mode(speed_gate_mode)
     if min_speed_mps <= 0.0:
         return False
     if speed_gate_mode == "all":
         return near_speed_mps < min_speed_mps
-    if speed_gate_mode == "launch_only":
-        return near_speed_mps < min_speed_mps and next_speed_mps >= near_speed_mps - LAUNCH_DECEL_TOL_MPS
-    raise ValueError(f"Unsupported speed_gate_mode: {speed_gate_mode!r}")
+    return near_speed_mps < min_speed_mps and next_speed_mps >= near_speed_mps - LAUNCH_DECEL_TOL_MPS

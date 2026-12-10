@@ -16,7 +16,7 @@ from score_function.utils.normalizer import (
 )
 from score_function.utils.progress_projection import validate_min_progress_ratio
 from score_function.utils.speed_gate import (
-    LAUNCH_DECEL_TOL_MPS,
+    should_gate_speed,
     validate_speed_gate,
     validate_speed_gate_mode,
 )
@@ -215,6 +215,9 @@ def refine_ego(
         "initial_planned_speed_mps": None,
         "initial_next_speed_mps": None,
         "speed_gated": False,
+        "speed_gated_mask": [False] * initial_norm.shape[0],
+        # Counts applied updates. A mixed batch still shares each score forward.
+        "completed_steps_per_sample": [0] * initial_norm.shape[0],
         "trajectories": [initial_norm.cpu().tolist()] if record_trace else [],
         "scores": [],
         "score_norm": [],
@@ -236,24 +239,28 @@ def refine_ego(
             near_speed, next_speed = compute_planned_segment_speeds_mps(
                 initial_norm, normalizer, speed_horizon_steps=speed_horizon_steps
             )
-            trace["initial_planned_speed_mps"] = [float(v) for v in near_speed.cpu().tolist()]
-            trace["initial_next_speed_mps"] = [float(v) for v in next_speed.cpu().tolist()]
-            # Gate only standstill/slow launch (or steady creep); release braking (next < near - tol).
-            gated_flags = (near_speed < min_speed_mps) & (
-                next_speed >= near_speed - LAUNCH_DECEL_TOL_MPS
-            )
-            active_flags = ~gated_flags
+            near_values = near_speed.tolist()
+            next_values = next_speed.tolist()
+            trace["initial_planned_speed_mps"] = near_values
+            trace["initial_next_speed_mps"] = next_values
+            # Use the exact saved scalars so the audit can reproduce a boundary decision.
+            gated = [
+                should_gate_speed(near, nxt, min_speed_mps, speed_gate_mode)
+                for near, nxt in zip(near_values, next_values)
+            ]
         else:
             planned_speed = compute_planned_speed_mps(
                 initial_norm, normalizer, speed_horizon_steps=speed_horizon_steps
             )
             trace["initial_planned_speed_mps"] = [float(v) for v in planned_speed.cpu().tolist()]
-            active_flags = planned_speed >= min_speed_mps
-        if not bool(active_flags.any().item()):
+            # Keep the original all-mode threshold comparison in the trajectory dtype.
+            gated = (~(planned_speed >= min_speed_mps)).tolist()
+        trace["speed_gated_mask"] = gated
+        if all(gated):
             trace["speed_gated"] = True
             return initial_norm, trace
-        if not bool(active_flags.all().item()):
-            active_mask = active_flags.view(-1, 1, 1)
+        if any(gated):
+            active_mask = torch.tensor([not flag for flag in gated], device=initial_norm.device)
     if getattr(score_branch, "training", False):
         raise ValueError("score_branch must be in eval mode for deterministic refinement")
     if not torch.isfinite(scene).all() or not torch.isfinite(route).all():
@@ -294,7 +301,7 @@ def refine_ego(
         if heading_projection:
             updated = project_heading(updated, normalizer, previous_norm=current)
         if active_mask is not None:
-            updated = torch.where(active_mask, updated, initial_norm)
+            updated = torch.where(active_mask[:, None, None], updated, initial_norm)
         _synchronize(updated)
         step_seconds = time.perf_counter() - step_started
         trace["score_norm"].append(_norm(score))
@@ -311,6 +318,7 @@ def refine_ego(
         trace["completed_steps"] = step + 1
         current = updated
     _synchronize(current)
+    trace["completed_steps_per_sample"] = [0 if gated else steps for gated in trace["speed_gated_mask"]]
     trace["total_seconds"] = time.perf_counter() - started
     trace["total_seconds_scope"] = "refinement including trace serialization"
     return current, trace

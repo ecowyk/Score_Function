@@ -84,7 +84,12 @@ class ScoreRefinedPlanner(nn.Module):
             self.last_refinement_trace = trace
             return output
         revised = prediction.clone()
-        revised[:, 0] = denormalize_ego_future(result, self.normalizer)
+        gated = trace["speed_gated_mask"]
+        if any(gated):
+            active = torch.tensor([not flag for flag in gated], device=result.device)
+            revised[active, 0] = denormalize_ego_future(result[active], self.normalizer)
+        else:
+            revised[:, 0] = denormalize_ego_future(result, self.normalizer)
         self.last_refinement_trace = trace
         return {**output, "prediction": revised}
 

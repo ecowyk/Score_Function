@@ -281,5 +281,93 @@ class SpeedGateTorchTests(unittest.TestCase):
         self.assertTrue(torch.equal(out_creep, creep))
 
 
+    def test_mixed_dp_preserves_physical_proposal_and_records_per_item_decisions(self):
+        from score_function.model.refined_planner import ScoreRefinedPlanner
+
+        # A 0.07 m point cannot round-trip bitwise with this nonzero normalization mean.
+        norm = self._normalizer()
+        prediction = torch.zeros(2, 2, 80, 4)
+        distance = torch.arange(1, 81, dtype=torch.float32)
+        prediction[0, 0, :, 0] = 0.07 * distance
+        prediction[1, 0, :, 0] = 0.4 * distance
+        prediction[..., 2] = 1
+        original = prediction.clone()
+        base = nn.Module()
+        base.decoder = SimpleNamespace(decoder=SimpleNamespace(dit=SimpleNamespace(route_encoder=nn.Identity())))
+        for mode in ("all", "launch_only"):
+            with self.subTest(mode=mode):
+                wrapper = ScoreRefinedPlanner(base, self._counting_branch(), norm, 0.1, 0.1, 2,
+                                              min_speed_mps=1.5, speed_gate_mode=mode)
+                revised = wrapper.refine_prediction(
+                    {"route_lanes": torch.zeros(2, 192)}, {"encoding": torch.zeros(2, 7, 192)},
+                    {"prediction": prediction},
+                )["prediction"]
+                trace = wrapper.last_refinement_trace
+                self.assertEqual(trace["speed_gated_mask"], [True, False])
+                self.assertEqual(trace["completed_steps_per_sample"], [0, 2])
+                self.assertFalse(trace["speed_gated"])
+                self.assertTrue(torch.equal(prediction, original))
+                self.assertTrue(torch.equal(revised[0], original[0]))
+                self.assertTrue(torch.equal(revised[1, 1], original[1, 1]))
+                self.assertFalse(torch.equal(revised[1, 0], original[1, 0]))
+
+    def test_launch_decision_replays_from_saved_speeds_at_tolerance_boundary(self):
+        from score_function.model.refinement import refine_ego
+        from score_function.utils.speed_gate import LAUNCH_DECEL_TOL_MPS
+
+        norm = self._normalizer()
+        proposals = torch.cat([
+            self._make_piecewise_traj_norm(1.0, 1.0 - LAUNCH_DECEL_TOL_MPS + offset, norm)
+            for offset in (-1e-5, 0.0, 1e-5)
+        ])
+        _, trace = refine_ego(
+            self._counting_branch(), proposals, torch.zeros(3, 7, 192), torch.zeros(3, 192),
+            norm, 0.1, 0.1, 2, min_speed_mps=1.5, speed_gate_mode="launch_only",
+        )
+        replayed = [should_gate_speed(near, nxt, 1.5, "launch_only") for near, nxt in
+                    zip(trace["initial_planned_speed_mps"], trace["initial_next_speed_mps"])]
+        self.assertEqual(trace["speed_gated_mask"], replayed)
+        self.assertFalse(replayed[0])
+        self.assertTrue(replayed[-1])
+
+
+    def test_physical_two_window_reference_on_bends_and_stops(self):
+        from score_function.model.refinement import compute_planned_segment_speeds_mps
+        from score_function.utils.normalizer import normalize_ego_future
+
+        norm = self._normalizer()
+        physical = torch.zeros(1, 80, 4)
+        # Ten diagonal increments, then hold position; the cross-window edge is zero.
+        points = [(0.03 * min(i, 10), -0.04 * min(i, 10)) for i in range(1, 81)]
+        physical[0, :, :2] = torch.tensor(points)
+        physical[..., 2] = 1.0
+        encoded = normalize_ego_future(physical, norm)
+        for horizon in (1, 10, 40):
+            for dt in (0.1, 0.2):
+                reference = planned_segment_speeds_mps_xy(points, horizon, dt)
+                actual = compute_planned_segment_speeds_mps(encoded, norm, horizon, dt)
+                for value, expected in zip(actual, reference):
+                    self.assertAlmostEqual(value.item(), expected, places=4)
+        with self.assertRaises(ValueError):
+            compute_planned_segment_speeds_mps(encoded, norm, 41)
+        self.assertFalse(should_gate_speed(0.5, 0.0, 1.5, "launch_only"))
+        self.assertTrue(should_gate_speed(0.0, 0.0, 1.5, "launch_only"))
+        self.assertFalse(should_gate_speed(1.5, 1.6, 1.5, "launch_only"))
+
+
+class SpeedGateModeRegressionTests(unittest.TestCase):
+    @unittest.skipIf(torch is None, "The config loader imports PyTorch")
+    def test_old_config_accepts_explicit_launch_override(self):
+        from score_function.utils.config import load_config
+        path = ROOT / "configs" / "score_function.json"
+        self.assertEqual(load_config(path)["refinement"]["speed_gate_mode"], "all")
+        cfg = load_config(path, overrides=['refinement.speed_gate_mode="launch_only"'])
+        self.assertEqual(cfg["refinement"]["speed_gate_mode"], "launch_only")
+
+    def test_invalid_mode_raises_even_when_gate_is_disabled(self):
+        with self.assertRaises(ValueError):
+            should_gate_speed(0.5, 0.5, 0.0, "typo")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,8 @@ import os
 from pathlib import Path
 import sys
 
+import numpy as np
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 CODE_ROOT = SCRIPT_DIR.parent
 for entry in (str(CODE_ROOT), str(SCRIPT_DIR)):
@@ -29,6 +31,7 @@ import evaluate_native_score_queue as shared
 from score_function.utils.progress_projection import validate_min_progress_ratio
 from score_function.utils.speed_gate import (
     VALID_SPEED_GATE_MODES,
+    should_gate_speed,
     validate_speed_gate,
     validate_speed_gate_mode,
 )
@@ -53,7 +56,7 @@ def make_projected_config(
     min_progress_ratio: float,
     min_speed_mps: float,
     speed_horizon_steps: int,
-    speed_gate_mode: str,
+    speed_gate_mode: str = "all",
     workers: int,
     seed: int,
 ) -> dict:
@@ -104,6 +107,79 @@ def make_projected_config(
     return cfg
 
 
+def reference_asset_hashes(reference_dir):
+    """Read native asset hashes only from a queue receipt tied to this exact K0 output."""
+    if reference_dir is None:
+        return {}
+    directory = Path(reference_dir).resolve()
+    if directory.parent.name != flow_queue.VARIANT:
+        return {}
+    if directory.name == "raw":
+        path = directory.parent.parent / "protocol.json"
+        if path.is_file():
+            receipt = json.loads(path.read_text())
+            if receipt.get("variant") != flow_queue.VARIANT or receipt.get("flow_commit") != flow_queue.FLOW_COMMIT:
+                raise ValueError(f"{path}: unexpected native Flow protocol")
+            return receipt["hashes"]
+    if directory.name == "native":
+        path = directory.parent.parent.parent / "plan.json"
+        if path.is_file():
+            plan = json.loads(path.read_text())
+            for job in plan.get("jobs", []):
+                if (job.get("variant") == flow_queue.VARIANT and job.get("K") == 0
+                        and job.get("output") == str(directory)):
+                    return plan["inputs"]
+    return {}
+
+
+def validate_reference_k0(base_cfg, requested_seed, cfg_weight, config_path, checkpoint_path, reference_dir=None):
+    """Require the same native Flow sampler, assets and per-scenario seed for both arms."""
+    planners = base_cfg.get("planner")
+    if not isinstance(planners, dict) or len(planners) != 1:
+        raise ValueError("The paired reference must contain exactly one Flow K0 planner")
+    planner = next(iter(planners.values()))
+    targets = (flow_queue.PLANNER_TARGET, "flow_score_cfg18.planner.FlowScorePlanner")
+    if not isinstance(planner, dict) or planner.get("_target_") not in targets:
+        raise ValueError("The reference must use a verified Flow K0 wrapper with per-scenario seeding")
+    # Constructor defaults apply to archived Hydra configs that omitted optional fields.
+    steps = planner.get("steps", 0)
+    if type(steps) is not int or steps != 0:
+        raise ValueError("The reference Flow planner must have steps=0")
+    seed = base_cfg.get("seed")
+    native_seed = planner.get("evaluation_seed", 0)
+    if (type(seed) is not int or type(native_seed) is not int or not 0 <= seed < 2**32
+            or native_seed != seed or requested_seed not in (None, seed)):
+        raise ValueError("The driver seed, native Flow evaluation_seed and requested seed must match")
+    native_weight = planner.get("cfg_weight", 1.0)
+    if type(native_weight) not in (int, float) or native_weight != cfg_weight:
+        raise ValueError(f"Reference Flow cfg_weight={native_weight} differs from requested {cfg_weight}")
+    if planner.get("native_device", "cuda") != "cuda":
+        raise ValueError("The paired CUDA evaluation requires a CUDA native Flow reference")
+    asset_hashes = reference_asset_hashes(reference_dir)
+    for key, requested in (("config_path", config_path), ("checkpoint_path", checkpoint_path)):
+        raw = planner.get(key)
+        if not isinstance(raw, str) or not Path(raw).is_absolute():
+            raise ValueError(f"Missing resolved reference Flow {key}")
+        original = Path(raw).resolve()
+        current = Path(requested).resolve()
+        recorded_hash = asset_hashes.get(raw)
+        if recorded_hash is None and original != current and original.is_file():
+            recorded_hash = shared.file_hash(original)
+        if not current.is_file() or (recorded_hash is None and original != current):
+            raise ValueError(f"Cannot verify paired native Flow {key}: {original} / {current}")
+        if recorded_hash is not None and shared.file_hash(current) != recorded_hash:
+            raise ValueError(f"Reference and requested native Flow {key} differ: {original} / {current}")
+    return seed
+
+
+def audit_speed(audit, key, path):
+    values = audit.get(key)
+    if (not isinstance(values, list) or len(values) != 1 or type(values[0]) not in (float, int)
+            or not math.isfinite(values[0]) or values[0] < 0):
+        raise ValueError(f"{path}: expected one finite nonnegative speed in {key}")
+    return float(values[0])
+
+
 def check_flexible_audits(
     directory: Path,
     expected_count: int,
@@ -117,8 +193,9 @@ def check_flexible_audits(
     expected_min_progress_ratio: float,
     expected_min_speed_mps: float,
     expected_speed_horizon_steps: int,
-    expected_speed_gate_mode: str,
+    expected_speed_gate_mode: str = "all",
     expected_seed: int,
+    expected_cfg_weight: float | None = None,
 ) -> None:
     paths = sorted((directory / "refinement_audit").glob("*.json"))
     if len(paths) != expected_count:
@@ -127,13 +204,29 @@ def check_flexible_audits(
         )
     for path in paths:
         audit = json.loads(path.read_text(encoding="utf-8"))
-        speed_gated = bool(audit.get("speed_gated", False))
-        expected_completed = 0 if (expected_min_speed_mps > 0.0 and speed_gated) else expected_steps
+        if expected_cfg_weight is not None:
+            weights = (audit.get("cfg_weight"), audit.get("effective_cfg_weight"))
+            if audit.get("use_cfg") is not True or any(
+                type(value) not in (int, float) or value != expected_cfg_weight for value in weights
+            ):
+                raise ValueError(f"{path}: Flow sampler CFG disagrees with requested weight {expected_cfg_weight}")
+        speed_gated = False
+        if expected_min_speed_mps > 0.0:
+            near = audit_speed(audit, "initial_planned_speed_mps", path)
+            if expected_speed_gate_mode == "launch_only":
+                next_speed = audit_speed(audit, "initial_next_speed_mps", path)
+                speed_gated = should_gate_speed(near, next_speed, expected_min_speed_mps, "launch_only")
+            else:
+                # Flow feeds float32 waypoints into the historical tensor comparison.
+                speed_gated = near < float(np.float32(expected_min_speed_mps))
+        if audit.get("speed_gated") is not speed_gated:
+            raise ValueError(f"{path}: speed_gated disagrees with the planned speeds and gate mode")
+        expected_completed = 0 if speed_gated else expected_steps
         if (
             audit.get("completed_steps") != expected_completed
             or audit.get("K") != expected_steps
-            or abs(float(audit.get("gamma", -1.0)) - expected_gamma) > 1e-9
-            or abs(float(audit.get("sigma_score", -1.0)) - expected_sigma) > 1e-9
+            or not math.isclose(float(audit.get("gamma", -1.0)), expected_gamma, rel_tol=0, abs_tol=1e-9)
+            or not math.isclose(float(audit.get("sigma_score", -1.0)), expected_sigma, rel_tol=0, abs_tol=1e-9)
             or audit.get("epoch") != expected_epoch
             or audit.get("weight_kind") != "ema"
             or audit.get("finite") is not True
@@ -154,9 +247,11 @@ def check_flexible_audits(
             raise ValueError(f"{path}: near_horizon_ramp_steps mismatch")
         if audit.get("near_horizon_ramp_mode") != expected_ramp_mode:
             raise ValueError(f"{path}: near_horizon_ramp_mode mismatch")
-        if abs(float(audit.get("min_progress_ratio", -1.0)) - expected_min_progress_ratio) > 1e-9:
+        if not math.isclose(float(audit.get("min_progress_ratio", -1.0)), expected_min_progress_ratio,
+                            rel_tol=0, abs_tol=1e-9):
             raise ValueError(f"{path}: min_progress_ratio mismatch")
-        if abs(float(audit.get("min_speed_mps", -1.0)) - expected_min_speed_mps) > 1e-9:
+        if not math.isclose(float(audit.get("min_speed_mps", -1.0)), expected_min_speed_mps,
+                            rel_tol=0, abs_tol=1e-9):
             raise ValueError(f"{path}: min_speed_mps mismatch")
         if audit.get("speed_horizon_steps") != expected_speed_horizon_steps:
             raise ValueError(f"{path}: speed_horizon_steps mismatch")
@@ -178,7 +273,7 @@ def validate_stage(
     expected_min_progress_ratio: float,
     expected_min_speed_mps: float,
     expected_speed_horizon_steps: int,
-    expected_speed_gate_mode: str,
+    expected_speed_gate_mode: str = "all",
 ):
     result = shared.validate_reuse(directory, cfg, keys)
     check_flexible_audits(
@@ -195,6 +290,7 @@ def validate_stage(
         expected_speed_horizon_steps=expected_speed_horizon_steps,
         expected_speed_gate_mode=expected_speed_gate_mode,
         expected_seed=int(cfg["planner"]["flow_score"]["evaluation_seed"]),
+        expected_cfg_weight=float(cfg["planner"]["flow_score"]["cfg_weight"]),
     )
     return result
 
@@ -277,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--cfg-weight", type=float, choices=(1.0, 1.8), default=1.8)
     parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--seed", type=int, default=None, help="Optional override; defaults to reference K0 seed.")
+    parser.add_argument("--seed", type=int, default=None, help="Optional check that the paired K0 uses this seed.")
     parser.add_argument("--skip-smoke", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
@@ -300,15 +396,7 @@ def main(argv: list[str] | None = None) -> int:
 
     expected_count = infer_expected_count(reference_k0)
     base_cfg, _, keys, k0_score = shared.read_result(reference_k0, expected_count)
-    ref_flow = base_cfg.get("planner", {}).get("flow_score")
-    if isinstance(ref_flow, dict):
-        if int(ref_flow.get("steps", 0)) != 0:
-            raise ValueError(f"{reference_k0}: reference K0 must have steps=0, got {ref_flow.get('steps')}")
-        if abs(float(ref_flow.get("cfg_weight", args.cfg_weight)) - float(args.cfg_weight)) > 1e-9:
-            raise ValueError(
-                f"{reference_k0}: reference K0 cfg_weight={ref_flow.get('cfg_weight')} != {args.cfg_weight}"
-            )
-    seed = int(base_cfg["seed"]) if args.seed is None else int(args.seed)
+    seed = validate_reference_k0(base_cfg, args.seed, args.cfg_weight, config_path, flow_checkpoint, reference_k0)
     observation_target = str(base_cfg.get("observation", {}).get("_target_", ""))
 
     score_cfg_json = json.loads(score_config.read_text(encoding="utf-8"))
@@ -384,9 +472,9 @@ def main(argv: list[str] | None = None) -> int:
     from score_function.model.refinement import refine_ego
 
     sig = inspect.signature(refine_ego).parameters
-    if "min_speed_mps" not in sig:
+    if "speed_gate_mode" not in sig:
         raise RuntimeError(
-            "Imported refine_ego lacks min_speed_mps! "
+            "Imported refine_ego lacks speed_gate_mode! "
             "Ensure CODE_ROOT precedes any legacy code in PYTHONPATH."
         )
 
