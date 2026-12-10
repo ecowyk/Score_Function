@@ -57,7 +57,8 @@ def learning_rate_at_step(cfg, step, updates_per_epoch, next_lr):
     curve when changing global batch size. It affects only this LR schedule;
     data epochs, budget accounting and legacy plateau warmup stay unchanged.
     """
-    if cfg.get("lr_schedule", "validation_plateau") == "constant_after_warmup":
+    schedule = cfg.get("lr_schedule", "validation_plateau")
+    if schedule == "constant_after_warmup":
         epoch = step // _lr_reference_updates_per_epoch(cfg, updates_per_epoch)
         warmup = cfg["warmup_epochs"]
         if warmup == 0 or epoch >= warmup:
@@ -66,6 +67,32 @@ def learning_rate_at_step(cfg, step, updates_per_epoch, next_lr):
         return cfg["warmup_learning_rate"] + fraction * (
             cfg["learning_rate"] - cfg["warmup_learning_rate"]
         )
+    if schedule == "cosine_decay":
+        planned_epochs = max(
+            cfg["max_epochs"],
+            math.ceil(cfg.get("minimum_updates", 0) / max(1, updates_per_epoch)),
+        )
+        total_steps = max(1, planned_epochs * updates_per_epoch - 1)
+        progress = min(1.0, max(0.0, step / total_steps))
+        min_lr = float(cfg.get("min_learning_rate", 1e-5))
+        max_lr = float(cfg["learning_rate"])
+        return min_lr + 0.5 * (max_lr - min_lr) * (1.0 + math.cos(math.pi * progress))
+    if schedule == "warmup_cosine":
+        planned_epochs = max(
+            cfg["max_epochs"],
+            math.ceil(cfg.get("minimum_updates", 0) / max(1, updates_per_epoch)),
+        )
+        warmup_updates = cfg["warmup_epochs"] * updates_per_epoch
+        max_lr = float(cfg["learning_rate"])
+        min_lr = float(cfg.get("min_learning_rate", 1e-5))
+        if warmup_updates > 0 and step < warmup_updates:
+            fraction = min(1.0, step / max(1, warmup_updates - 1))
+            return float(cfg["warmup_learning_rate"]) + fraction * (
+                max_lr - float(cfg["warmup_learning_rate"])
+            )
+        decay_total = max(1, planned_epochs * updates_per_epoch - warmup_updates - 1)
+        progress = min(1.0, max(0.0, (step - warmup_updates) / decay_total))
+        return min_lr + 0.5 * (max_lr - min_lr) * (1.0 + math.cos(math.pi * progress))
     warmup_updates = cfg["warmup_epochs"] * updates_per_epoch
     fraction = min(1.0, step / max(1, warmup_updates - 1))
     return (

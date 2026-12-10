@@ -21,6 +21,12 @@ def model_config(settings):
     result.setdefault("parameterization", "score")
     if result["parameterization"] not in ("score", "energy"):
         raise ValueError("model.parameterization must be 'score' or 'energy'")
+    if "num_blocks" in result:
+        nb = result["num_blocks"]
+        if not isinstance(nb, int) or isinstance(nb, bool) or nb < 1:
+            raise ValueError("model.num_blocks must be a positive integer")
+        if nb == 1:
+            result.pop("num_blocks")
     return result
 
 
@@ -102,8 +108,23 @@ def load_config(path, root=None, overrides=()):
     if cfg.get("lr_schedule", "validation_plateau") not in (
         "validation_plateau",
         "constant_after_warmup",
+        "cosine_decay",
+        "warmup_cosine",
     ):
         raise ValueError("Invalid training.lr_schedule")
+    if "min_learning_rate" in cfg:
+        mlr = cfg["min_learning_rate"]
+        if (
+            not isinstance(mlr, (int, float))
+            or isinstance(mlr, bool)
+            or not math.isfinite(mlr)
+            or mlr < 0
+            or mlr > cfg["learning_rate"]
+        ):
+            raise ValueError("Invalid training.min_learning_rate")
+    if "init_from_checkpoint" in cfg and cfg["init_from_checkpoint"] is not None:
+        if not isinstance(cfg["init_from_checkpoint"], str) or not cfg["init_from_checkpoint"].strip():
+            raise ValueError("training.init_from_checkpoint must be a non-empty path string or null")
     if not isinstance(cfg.get("early_stopping", True), bool):
         raise ValueError("training.early_stopping must be boolean")
     augmentation = cfg.get("data_augmentation", {"enabled": False})

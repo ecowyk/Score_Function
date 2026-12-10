@@ -36,6 +36,7 @@ class ScoreFunctionBranch(nn.Module):
         temporal_attention: bool = False,
         neighbor_future: bool = False,
         parameterization: str = "score",
+        num_blocks: int = 1,
     ):
         super().__init__()
         if future_len < 1 or input_dim != 4:
@@ -46,6 +47,9 @@ class ScoreFunctionBranch(nn.Module):
             raise ValueError("dropout must be in [0, 1)")
         if parameterization not in ("score", "energy"):
             raise ValueError("model.parameterization must be 'score' or 'energy'")
+        if not isinstance(num_blocks, int) or isinstance(num_blocks, bool) or num_blocks < 1:
+            raise ValueError("model.num_blocks must be a positive integer")
+        self.num_blocks = int(num_blocks)
         pre_dilations, post_dilations = tuple(pre_dilations), tuple(post_dilations)
         if (
             not pre_dilations
@@ -83,6 +87,22 @@ class ScoreFunctionBranch(nn.Module):
             if temporal_attention
             else nn.Identity()
         )
+        if num_blocks > 1:
+            self.extra_scene_attentions = nn.ModuleList(
+                SceneCrossAttentionBlock(hidden_dim, num_heads, dropout)
+                for _ in range(num_blocks - 1)
+            )
+            self.extra_global_attentions = nn.ModuleList(
+                (
+                    TemporalSelfAttentionBlock(hidden_dim, num_heads, dropout)
+                    if temporal_attention
+                    else nn.Identity()
+                )
+                for _ in range(num_blocks - 1)
+            )
+        else:
+            self.extra_scene_attentions = None
+            self.extra_global_attentions = None
         self.neighbor_attention = (
             NeighborFutureAttention(future_len, hidden_dim, num_heads, dropout)
             if neighbor_future
@@ -230,9 +250,10 @@ class ScoreFunctionBranch(nn.Module):
         for block in self.pre_blocks:
             tokens = block(tokens)
         use_math_attention = self.parameterization == "energy"
+        scene_kv = self.scene_projection(scene_context)
         tokens = self.scene_attention(
             tokens,
-            self.scene_projection(scene_context),
+            scene_kv,
             use_math_attention=use_math_attention,
         )
         if self.neighbor_attention is not None:
@@ -246,6 +267,13 @@ class ScoreFunctionBranch(nn.Module):
             tokens = self.global_attention(tokens, use_math_attention=use_math_attention)
         else:
             tokens = self.global_attention(tokens)
+        if self.extra_scene_attentions is not None:
+            for s_blk, g_blk in zip(self.extra_scene_attentions, self.extra_global_attentions):
+                tokens = s_blk(tokens, scene_kv, use_math_attention=use_math_attention)
+                if isinstance(g_blk, TemporalSelfAttentionBlock):
+                    tokens = g_blk(tokens, use_math_attention=use_math_attention)
+                else:
+                    tokens = g_blk(tokens)
         for block in self.post_blocks:
             tokens = block(tokens)
         return tokens

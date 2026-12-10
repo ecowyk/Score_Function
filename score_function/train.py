@@ -137,8 +137,16 @@ def _train(config, output, device, resume, stop_after_updates, model_factory):
     phase("build_model_and_optimizer")
     saved_config = copy.deepcopy(config)
     model = (model_factory or build_model)(config, device).to(device)
+    init_state = None
     if state:
         model.load_state_dict(state["score_branch"], strict=True)
+    elif cfg.get("init_from_checkpoint"):
+        init_state = load_tensor(cfg["init_from_checkpoint"])
+        if init_state.get("planner") != identity:
+            raise ValueError("init_from_checkpoint frozen Planner differs from current config")
+        if abs(float(init_state.get("sigma_score", -1.0)) - float(cfg["sigma"])) > 1e-12:
+            raise ValueError("init_from_checkpoint sigma_score differs from current config")
+        model.load_state_dict(init_state["score_branch"], strict=True)
     wrapped = (
         DistributedDataParallel(
             model,
@@ -185,6 +193,18 @@ def _train(config, output, device, resume, stop_after_updates, model_factory):
                 )
                 report(f"Training already complete at epoch={epoch}, step={step}.")
             return
+    elif init_state is not None:
+        if "ema_branch" in init_state:
+            averaged.load_state_dict(init_state["ema_branch"], strict=True)
+        if "optimizer" in init_state:
+            optimizer.load_state_dict(init_state["optimizer"])
+        report(
+            f"Initialized fresh run from {cfg['init_from_checkpoint']} "
+            f"(source epoch={init_state.get('epoch')}, step={init_state.get('step')})"
+        )
+        torch.manual_seed(cfg["seed"] + rank + 1)
+        random.seed(cfg["seed"] + rank + 1)
+        np.random.seed(cfg["seed"] + rank + 1)
     else:
         # Parameters are synchronized; dropout/noise streams differ by rank.
         torch.manual_seed(cfg["seed"] + rank + 1)
@@ -309,8 +329,12 @@ def _train(config, output, device, resume, stop_after_updates, model_factory):
             device,
             description="Initial validation",
         )
-        best = initial["raw"]
-        publish_best("initial", best)
+        if init_state is not None and "ema_branch" in init_state:
+            best = initial["ema"]
+            publish_best("ema", best)
+        else:
+            best = initial["raw"]
+            publish_best("initial", best)
         if rank == 0:
             atomic_write(output / "initial_validation.json", initial)
             report(f"[initial_validation] {initial}")

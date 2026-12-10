@@ -1,0 +1,571 @@
+#!/usr/bin/env python3
+"""Friday 3-Task Auto-Relay (waits for b4096_vmin0_rest8_1210 to finish, then runs 3 clean vanilla-DSM experiments):
+  Task 1: B4096-WSD cosine cooldown (5e-4 -> 1e-5, 150 ep) + 6-cell closed-loop eval (vmin=1.5)
+  Task 2: B2048-WSD cosine cooldown (5e-4 -> 1e-5, 75 ep)  + 6-cell closed-loop eval (vmin=1.5)
+  Task 3: S10-G-Deep4x256 (4 blocks, 256d, ~8M, warmup_cosine 250 ep) + 6-cell closed-loop eval (vmin=1.5)
+"""
+import argparse
+import copy
+import fcntl
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import time
+import traceback
+from uuid import uuid4
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+LAUNCH1210_DIR = REPO / "scripts" / "launch_gate_1210"
+for entry in (str(REPO), str(REPO / "scripts"), str(LAUNCH1210_DIR)):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
+
+ROOT = Path("/home/data/wyk").resolve()
+EXP = (ROOT / "dataset/nuplan/exp").resolve()
+OUT = (EXP / "friday_relay_1211").resolve()
+WAIT_LOCK = EXP / "b4096_vmin0_rest8_1210" / "queue.lock"
+TRAIN_OUT_ROOT = ROOT / "outputs/score_aligned_1004"
+
+B4096_SRC = TRAIN_OUT_ROOT / "S10_G_batch4096_20261202/runs/S10-G-b4096/score"
+B2048_SRC = TRAIN_OUT_ROOT / "G_sigma_1012_8gpu_v1/runs/S10-G/score"
+
+EVAL_CELLS = (
+    "flow_random_NR",
+    "dp_random_NR",
+    "dp_hard_R",
+    "flow_hard_R",
+    "flow_random_R",
+    "flow_hard_NR",
+)
+SEED = 20260922
+DP_TARGET = "score_function.planner.planner.ScoreFunctionPlanner"
+FLOW_RUN_TAG = "S10G_K20_vmin15_h10"
+EVAL_PARAMS = dict(
+    steps=20,
+    gamma=0.1,
+    heading_projection=True,
+    min_progress_ratio=0.0,
+    near_horizon_ramp_steps=0,
+    near_horizon_ramp_mode="linear",
+    min_speed_mps=1.5,
+    speed_horizon_steps=10,
+    speed_gate_mode="all",
+)
+
+
+def read_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def atomic_json(path, data):
+    payload = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + "." + uuid4().hex + ".tmp")
+    try:
+        tmp.write_text(payload, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def file_hash(path):
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def load_inputs():
+    for cand in (
+        OUT / "inputs.json",
+        EXP / "b4096_vmin0_rest8_1210/inputs.json",
+        EXP / "b4096_launch_gate_1210/inputs.json",
+    ):
+        if cand.is_file():
+            data = read_json(cand)
+            if cand != OUT / "inputs.json":
+                atomic_json(OUT / "inputs.json", data)
+            return data
+    raise FileNotFoundError("Could not find inputs.json from previous queue")
+
+
+def wait_for_previous_queue():
+    if not WAIT_LOCK.exists():
+        print(f"[WAIT] No lock file at {WAIT_LOCK}; starting immediately.", flush=True)
+        return
+    print(f"[WAIT] Waiting for {WAIT_LOCK} to be released by b4096_vmin0_rest8_1210...", flush=True)
+    with WAIT_LOCK.open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        fcntl.flock(f, fcntl.LOCK_UN)
+    print("[WAIT] Previous queue lock released! Waiting 15s for Ray cleanup...", flush=True)
+    time.sleep(15)
+
+
+def prepare_task_specs(num_gpus):
+    specs = []
+    # Task 1: B4096 WSD cosine cooldown (5e-4 -> 1e-5, 150 ep = 34,650 updates)
+    b4_mb = 512 if (4096 % (num_gpus * 512) == 0) else 256
+    specs.append({
+        "name": "b4096_wsd",
+        "title": "B4096-WSD (150ep cosine 5e-4->1e-5)",
+        "src_score": B4096_SRC,
+        "run_root": TRAIN_OUT_ROOT / "S10_G_b4096_wsd_20261211/runs/S10-G-b4096-wsd",
+        "mode": "wsd",
+        "max_epochs": 150,
+        "batch_size": 4096,
+        "microbatch_size": b4_mb,
+        "validate_every": 5,
+    })
+    # Task 2: B2048 (old S10-G) WSD cosine cooldown (5e-4 -> 1e-5, 75 ep = 34,650 updates)
+    b2_mb = 256 if (2048 % (num_gpus * 256) == 0) else 128
+    specs.append({
+        "name": "b2048_wsd",
+        "title": "B2048-WSD (75ep cosine 5e-4->1e-5)",
+        "src_score": B2048_SRC,
+        "run_root": TRAIN_OUT_ROOT / "S10_G_b2048_wsd_20261211/runs/S10-G-b2048-wsd",
+        "mode": "wsd",
+        "max_epochs": 75,
+        "batch_size": 2048,
+        "microbatch_size": b2_mb,
+        "validate_every": 3,
+    })
+    # Task 3: S10-G-Deep (4 blocks, 256d, ~8M, warmup_cosine 250 ep, vanilla DSM)
+    specs.append({
+        "name": "deep4x256",
+        "title": "S10-G-Deep4x256 (4blk 256d, 250ep warmup_cosine)",
+        "src_score": B2048_SRC if (B2048_SRC / "config.json").is_file() else B4096_SRC,
+        "run_root": TRAIN_OUT_ROOT / "S10_G_deep4x256_20261211/runs/S10-G-deep4x256",
+        "mode": "deep",
+        "max_epochs": 250,
+        "batch_size": 2048,
+        "microbatch_size": 128,
+        "validate_every": 5,
+    })
+    return specs
+
+
+def build_train_config(spec):
+    src_score = Path(spec["src_score"])
+    cfg_path = src_score / "config.json"
+    if not cfg_path.is_file():
+        raise FileNotFoundError(f"Source config missing: {cfg_path}")
+    cfg = copy.deepcopy(read_json(cfg_path))
+    run_root = Path(spec["run_root"]).resolve()
+    run_root.mkdir(parents=True, exist_ok=True)
+    cfg["paths"]["run_dir"] = str(run_root)
+    cfg["output"] = str(run_root)
+
+    tr = cfg["training"]
+    tr["batch_size"] = int(spec["batch_size"])
+    tr["microbatch_size"] = int(spec["microbatch_size"])
+    tr["max_epochs"] = int(spec["max_epochs"])
+    tr["minimum_epochs"] = int(spec["max_epochs"])
+    tr["minimum_updates"] = 0
+    tr["early_stopping"] = False
+    tr["validate_every_epochs"] = int(spec["validate_every"])
+    tr["learning_rate"] = 5e-4
+    tr["min_learning_rate"] = 1e-5
+    tr["ema_decay"] = 0.999
+    tr["ema_warmup"] = False
+    tr.pop("lr_reference_updates_per_epoch", None)
+
+    if spec["mode"] == "wsd":
+        last_pt = src_score / "last.pt"
+        if not last_pt.is_file():
+            raise FileNotFoundError(f"Source last.pt missing for WSD: {last_pt}")
+        tr["warmup_epochs"] = 0
+        tr["lr_schedule"] = "cosine_decay"
+        tr["init_from_checkpoint"] = str(last_pt.resolve())
+        tr["seed"] = int(tr.get("seed", 20260924)) + 1000
+    elif spec["mode"] == "deep":
+        tr["warmup_epochs"] = 5
+        tr["warmup_learning_rate"] = 5e-5
+        tr["lr_schedule"] = "warmup_cosine"
+        tr.pop("init_from_checkpoint", None)
+        tr["seed"] = int(tr.get("seed", 20260924)) + 2000
+        cfg["model"]["hidden_dim"] = 256
+        cfg["model"]["num_heads"] = 8
+        cfg["model"]["num_blocks"] = 4
+        cfg["model"]["temporal_attention"] = True
+    else:
+        raise ValueError(f"Unknown mode: {spec['mode']}")
+
+    out_cfg = run_root / "train_config.json"
+    if not out_cfg.is_file():
+        atomic_json(out_cfg, cfg)
+    return out_cfg
+
+
+def export_final_ema(score_dir):
+    final_ema = score_dir / "final_ema.pt"
+    if final_ema.is_file():
+        return final_ema
+    import torch
+    from score_function.utils.config import METHOD
+    from score_function.utils.train_utils import atomic_write, load_tensor
+
+    ckpt = load_tensor(score_dir / "last.pt")
+    if not ckpt.get("finished"):
+        raise RuntimeError(f"Training not finished in {score_dir / 'last.pt'}")
+    history = ckpt.get("history") or []
+    val_dsm = history[-1].get("val_dsm_ema") if history else None
+    provenance = read_json(score_dir / "provenance.json")
+    exported = {
+        "schema_version": 1,
+        "method": METHOD,
+        "planner": ckpt["planner"],
+        "ego_normalizer": ckpt["ego_normalizer"],
+        "sigma_score": ckpt["sigma_score"],
+        "config": ckpt["config"],
+        "score_branch": ckpt["ema_branch"],
+        "epoch": ckpt["epoch"],
+        "step": ckpt["step"],
+        "weight_kind": "ema",
+        "val_dsm": val_dsm,
+        "criterion": "final_epoch_ema_export",
+        "cache_sha256": provenance["cache_sha256"],
+    }
+    atomic_write(final_ema, exported, tensor=True)
+    print(f"[EXPORT] Wrote {final_ema} (epoch={ckpt['epoch']}, step={ckpt['step']}, val_dsm_ema={val_dsm})", flush=True)
+    return final_ema
+
+
+def run_training(spec, gpu_str):
+    run_root = Path(spec["run_root"]).resolve()
+    score_dir = run_root / "score"
+    status_file = score_dir / "status.json"
+    if status_file.is_file() and read_json(status_file).get("state") == "complete":
+        print(f"[TRAIN] Already complete: {spec['name']} ({score_dir})", flush=True)
+        return score_dir / "config.json", export_final_ema(score_dir)
+
+    cfg_file = build_train_config(spec)
+    resume = (score_dir / "last.pt").is_file()
+    py = str(ROOT / "envs/diffusion_planner/bin/python")
+    cmd = [
+        "bash", str(REPO / "scripts/train.sh"),
+        "--python", py,
+        "--gpus", gpu_str,
+        "--config", str(cfg_file),
+        "--root", str(ROOT),
+        "--progress", "off",
+    ]
+    if resume:
+        cmd.append("--resume")
+    env = os.environ.copy()
+    for k in ("RANK", "WORLD_SIZE", "LOCAL_RANK", "LOCAL_WORLD_SIZE", "MASTER_ADDR", "MASTER_PORT", "RAY_ADDRESS"):
+        env.pop(k, None)
+    env["PYTHONPATH"] = f"{REPO}:{ROOT / 'Diffusion-Planner'}:{ROOT / 'nuplan-devkit'}"
+    print(f"[TRAIN] Starting {spec['name']} (resume={resume}): {' '.join(cmd)}", flush=True)
+    subprocess.run(cmd, cwd=str(REPO), env=env, check=True)
+    return score_dir / "config.json", export_final_ema(score_dir)
+
+
+def eval_runtime(key, ids, score_cfg, score_ckpt):
+    flow = key.startswith("flow_")
+    devkit = (ROOT / "nuplan-devkit").resolve()
+    flow_code = (ROOT / "Flow-Planner").resolve()
+    dp_code = (ROOT / "Diffusion-Planner").resolve()
+    data = (ROOT / "dataset/nuplan").resolve()
+    maps = (data / "maps").resolve()
+    env = os.environ.copy()
+    env.update(
+        UD_ROOT=str(ROOT),
+        FLOW_CODE=str(flow_code),
+        DP_DIR=str(dp_code),
+        NUPLAN_DEVKIT_ROOT=str(devkit),
+        NUPLAN_DATA_ROOT=str(data),
+        NUPLAN_MAPS_ROOT=str(maps),
+        NUPLAN_EXP_ROOT=str(EXP),
+        SCORE_CONFIG=str(score_cfg),
+        SCORE_CHECKPOINT=str(score_ckpt),
+        CUDA_VISIBLE_DEVICES=",".join(ids),
+        HYDRA_FULL_ERROR="1",
+        PYTHONUNBUFFERED="1",
+        OMP_NUM_THREADS="1",
+        OPENBLAS_NUM_THREADS="1",
+        MKL_NUM_THREADS="1",
+        NODE_RANK="0",
+        NUM_NODES="1",
+    )
+    env["PYTHONPATH"] = os.pathsep.join(
+        str(p) for p in (REPO, REPO / "scripts", LAUNCH1210_DIR, flow_code, dp_code, devkit, ROOT / "tuplan_garage")
+    )
+    env.pop("NUPLAN_HYDRA_CONFIG_PATH", None)
+    env.pop("RAY_ADDRESS", None)
+    py = ROOT / "envs" / ("flow_planner" if flow else "diffusion_planner") / "bin/python"
+    return py, env
+
+
+def eval_worker(task_name, key, score_cfg_str, score_ckpt_str, attempt_str, workers):
+    import evaluate_native_score_queue as shared
+    from urban_driver_score.runtime import load_cpu
+    import pandas as pd
+
+    score_cfg = Path(score_cfg_str).resolve()
+    score_ckpt = Path(score_ckpt_str).resolve()
+    attempt = Path(attempt_str).resolve()
+    row = read_json(OUT / "inputs.json")[key]
+    state = load_cpu(score_ckpt)
+    expected_epoch = int(state["epoch"])
+    ref = Path(row["k0"])
+    saved = shared.load_saved_config(ref)
+    count = len(pd.read_parquet(ref / saved.get("runner_report_file", "runner_report.parquet")))
+    base, _, keys, k0_score = shared.read_result(ref, count)
+    if not keys or not math.isclose(k0_score, float(row["k0_score"]), abs_tol=0.00011, rel_tol=0):
+        raise ValueError(f"{key}: K0 score mismatch")
+
+    is_flow = key.startswith("flow_")
+    run = attempt / (FLOW_RUN_TAG if is_flow else "simulation_run")
+
+    if is_flow:
+        import evaluate_flow_reactive_ramp as flow
+        p = next(iter(base["planner"].values()))
+
+        def native_asset(field, variable, default_name):
+            original = Path(p[field])
+            if original.is_file():
+                return original.resolve()
+            default = Path(os.environ["FLOW_CODE"]) / "checkpoints" / default_name
+            return Path(os.environ.get(variable, default)).resolve(strict=True)
+
+        flow_cfg = native_asset("config_path", "FLOW_CONFIG", "model_config.yaml")
+        native_ckpt = native_asset("checkpoint_path", "FLOW_CHECKPOINT", "model.pth")
+        flow.validate_reference_k0(base, SEED, 1.8, flow_cfg, native_ckpt, reference_dir=ref)
+        os.environ.update(FLOW_CONFIG=str(flow_cfg), FLOW_CHECKPOINT=str(native_ckpt))
+        cfg = flow.make_projected_config(
+            base, flow_cfg, native_ckpt, run, keys, score_cfg, score_ckpt,
+            cfg_weight=1.8, steps=20, gamma=0.1, sigma=0.1,
+            ramp_steps=0, ramp_mode="linear", min_progress_ratio=0.0,
+            min_speed_mps=1.5, speed_horizon_steps=10, speed_gate_mode="all",
+            workers=workers, seed=SEED,
+        )
+        if not run.exists():
+            rc = flow.main([
+                "--reference-k0", str(ref),
+                "--output", str(attempt),
+                "--cfg-weight", "1.8",
+                "--seed", str(SEED),
+                "--steps", "20",
+                "--gamma", "0.1",
+                "--sigma", "0.1",
+                "--min-speed-mps", "1.5",
+                "--speed-horizon-steps", "10",
+                "--speed-gate-mode", "all",
+                "--workers", str(workers),
+                "--skip-smoke",
+            ])
+            if rc:
+                raise RuntimeError(f"Flow runner returned {rc}")
+        result = shared.validate_reuse(run, cfg, keys)
+        flow.check_flexible_audits(
+            run, len(keys),
+            expected_epoch=expected_epoch, expected_steps=20, expected_gamma=0.1, expected_sigma=0.1,
+            expected_ramp_steps=0, expected_ramp_mode="linear", expected_min_progress_ratio=0.0,
+            expected_min_speed_mps=1.5, expected_speed_horizon_steps=10, expected_speed_gate_mode="all",
+            expected_seed=SEED, expected_cfg_weight=1.8,
+        )
+    else:
+        cfg = shared.execution_config(base, run, workers)
+        planner = next(iter(cfg["planner"].values()))
+        planner.update(
+            EVAL_PARAMS,
+            score_config=str(score_cfg),
+            score_checkpoint=str(score_ckpt),
+            reference_seed=SEED,
+            root=str(ROOT),
+            device="cuda",
+            trace_dir=None,
+        )
+        cfg["scenario_filter"].update(
+            scenario_tokens=sorted({t for _, t in keys}),
+            log_names=sorted({log for log, _ in keys}),
+            shuffle=False,
+            num_scenarios_per_type=None,
+            limit_total_scenarios=None,
+        )
+        if not run.exists():
+            entry = Path(os.environ["NUPLAN_DEVKIT_ROOT"]) / "nuplan/planning/script/run_simulation.py"
+            shared.run_simulation(cfg, run, entry, os.environ.copy())
+        result = shared.validate_reuse(run, cfg, keys)
+
+    score = float(result[3])
+    receipt = dict(
+        state="complete",
+        task=task_name,
+        key=key,
+        epoch=expected_epoch,
+        score=score,
+        k0_score=float(row["k0_score"]),
+        old_score=float(row["old_score"]),
+        b4096_v15_score=float(row["all_score"]),
+        delta_vs_k0=score - float(row["k0_score"]),
+        delta_vs_b4096_v15=score - float(row["all_score"]),
+        run=str(run),
+        k0=str(ref),
+        n=len(keys),
+    )
+    atomic_json(attempt.parent / "done.json", receipt)
+    print(
+        f"[EVAL OK] {task_name}/{key}: {score:.4f} | ΔK0={receipt['delta_vs_k0']:+.4f} "
+        f"| ΔB4096_v15={receipt['delta_vs_b4096_v15']:+.4f}",
+        flush=True,
+    )
+
+
+def run_eval_cells(spec, score_cfg, score_ckpt, ids, lock):
+    task_dir = OUT / "eval" / spec["name"]
+    for key in EVAL_CELLS:
+        cell_dir = task_dir / key
+        done_file = cell_dir / "done.json"
+        if done_file.is_file():
+            print(f"[EVAL SKIP] {spec['name']}/{key} already complete", flush=True)
+            continue
+        cell_dir.mkdir(parents=True, exist_ok=True)
+        existing = sorted(p for p in cell_dir.glob("attempt_*") if re.fullmatch(r"attempt_[0-9]{5}", p.name))
+        num = int(existing[-1].name.rsplit("_", 1)[1]) + 1 if existing else 1
+        attempt = cell_dir / f"attempt_{num:05d}"
+        attempt.mkdir()
+        py, env = eval_runtime(key, ids, score_cfg, score_ckpt)
+        cwd = env["FLOW_CODE"] if key.startswith("flow_") else str(REPO)
+        cmd = [
+            str(py), "-u", str(Path(__file__).resolve()),
+            "_eval_worker", spec["name"], key, str(score_cfg), str(score_ckpt), str(attempt), str(len(ids)),
+        ]
+        proc = subprocess.Popen(cmd, cwd=cwd, env=env, pass_fds=(lock.fileno(),), start_new_session=True)
+        try:
+            rc = proc.wait()
+        except BaseException:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=30)
+            raise
+        if rc != 0:
+            raise RuntimeError(f"Eval failed for {spec['name']}/{key} (rc={rc})")
+        write_summary()
+
+
+def write_summary():
+    inputs = read_json(OUT / "inputs.json")
+    specs = prepare_task_specs(8)
+    lines = [
+        "# Friday Auto-Relay Summary (`friday_relay_1211`)",
+        "",
+        "## 1. 训练验证曲线（`val_dsm_ema`，对照基线：旧 B2048 = `0.007152`，旧 B4096 = `0.007161`）",
+        "",
+        "| 任务 | 状态 | Initial EMA | Best EMA (epoch) | Final EMA (epoch) |",
+        "|---|---|---:|---|---|",
+    ]
+    for s in specs:
+        sdir = Path(s["run_root"]) / "score"
+        st = read_json(sdir / "status.json") if (sdir / "status.json").is_file() else {}
+        init_v = read_json(sdir / "initial_validation.json") if (sdir / "initial_validation.json").is_file() else {}
+        hist = read_json(sdir / "history.json") if (sdir / "history.json").is_file() else []
+        init_ema = f"{init_v['ema']:.6f}" if "ema" in init_v else "—"
+        if hist:
+            best_row = min(hist, key=lambda r: r["val_dsm_ema"])
+            best_str = f"**{best_row['val_dsm_ema']:.6f}** (E{best_row['epoch']})"
+            fin_str = f"{hist[-1]['val_dsm_ema']:.6f} (E{hist[-1]['epoch']})"
+        else:
+            best_str, fin_str = "—", "—"
+        lines.append(f"| `{s['name']}` ({s['title']}) | {st.get('state', 'pending')} | {init_ema} | {best_str} | {fin_str} |")
+
+    lines.extend([
+        "",
+        "## 2. 6 格核心闭环对照（均使用统一 `K=20, γ=0.1, vmin=1.5, mode=all`）",
+        "",
+        "| 格 | K0 | 旧 S10-G (v0) | B4096 (v1.5) | **B4096-WSD** | **B2048-WSD** | **Deep4x256** |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ])
+    task_scores = {s["name"]: {} for s in specs}
+    for s in specs:
+        for key in EVAL_CELLS:
+            df = OUT / "eval" / s["name"] / key / "done.json"
+            if df.is_file():
+                task_scores[s["name"]][key] = read_json(df)
+
+    for key in EVAL_CELLS:
+        row = inputs[key]
+        k0 = float(row["k0_score"])
+        old = float(row["old_score"])
+        b4 = float(row["all_score"])
+        cols = [f"| `{key}` | {k0:.4f} | {old:.4f} ({old-k0:+.2f}) | {b4:.4f} ({b4-k0:+.2f})"]
+        for s in specs:
+            rec = task_scores[s["name"]].get(key)
+            if rec is None:
+                cols.append("—")
+            else:
+                sc = float(rec["score"])
+                cols.append(f"**{sc:.4f}** ({sc-k0:+.2f})")
+        lines.append(" | ".join(cols) + " |")
+
+    lines.append("")
+    for s in specs:
+        recs = task_scores[s["name"]]
+        if recs:
+            ds = [float(r["delta_vs_k0"]) for r in recs.values()]
+            pos = sum(1 for d in ds if d > 0)
+            lines.append(f"- **`{s['name']}`** ({len(recs)}/6 完成)：正格 **{pos}/{len(recs)}**，平均 Δ vs K0 = **`{sum(ds)/len(ds):+.4f}`**")
+
+    text = "\n".join(lines) + "\n"
+    (OUT / "SUMMARY.md").write_text(text, encoding="utf-8")
+    print(f"[SUMMARY] Updated {OUT / 'SUMMARY.md'}", flush=True)
+
+
+def main():
+    if len(sys.argv) == 8 and sys.argv[1] == "_eval_worker":
+        eval_worker(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], int(sys.argv[7]))
+        return
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--gpus", required=True, help="comma-separated physical GPU IDs, e.g. 0,1,2,3,4,5,6,7")
+    parser.add_argument("--no-wait", action="store_true", help="Do not wait on b4096_vmin0_rest8_1210/queue.lock")
+    parser.add_argument("--tasks", default="b4096_wsd,b2048_wsd,deep4x256", help="Comma-separated subset of tasks")
+    args = parser.parse_args()
+
+    ids = args.gpus.split(",")
+    if not all(re.fullmatch(r"0|[1-9][0-9]*", x) for x in ids) or len(set(ids)) != len(ids):
+        raise ValueError("Invalid --gpus list")
+    OUT.mkdir(parents=True, exist_ok=True)
+    with (OUT / "relay.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit(f"Friday relay already running for {OUT}")
+
+        def stopped(sig, frame):
+            raise KeyboardInterrupt(f"received signal {sig}")
+
+        signal.signal(signal.SIGTERM, stopped)
+        load_inputs()
+        if not args.no_wait:
+            wait_for_previous_queue()
+
+        selected = set(args.tasks.split(","))
+        specs = [s for s in prepare_task_specs(len(ids)) if s["name"] in selected]
+        write_summary()
+        for spec in specs:
+            print(f"\n================ TASK: {spec['name']} ({spec['title']}) ================", flush=True)
+            try:
+                score_cfg, score_ckpt = run_training(spec, args.gpus)
+                write_summary()
+                run_eval_cells(spec, score_cfg, score_ckpt, ids, lock)
+                write_summary()
+            except Exception as exc:
+                print(f"[ERROR] Task {spec['name']} failed: {exc}", flush=True)
+                traceback.print_exc()
+                write_summary()
+                continue
+        print(f"\nFRIDAY RELAY FINISHED -> {OUT / 'SUMMARY.md'}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
