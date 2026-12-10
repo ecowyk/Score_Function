@@ -12,7 +12,7 @@ from score_function.utils.config import load_config
 from score_function.utils.planner_utils import load_planner_config, planner_identity
 from score_function.utils.progress_projection import validate_min_progress_ratio
 from score_function.utils.sampling import planner_seed
-from score_function.utils.speed_gate import validate_speed_gate
+from score_function.utils.speed_gate import validate_speed_gate, validate_speed_gate_mode
 from score_function.utils.temporal_weights import validate_temporal_ramp
 from score_function.utils.train_utils import atomic_write, load_tensor, resolve_path
 
@@ -35,6 +35,7 @@ class ScoreFunctionPlanner(DiffusionPlanner):
         min_progress_ratio=None,
         min_speed_mps=None,
         speed_horizon_steps=None,
+        speed_gate_mode=None,
         reference_seed=None,
     ):
         self.settings = load_config(score_config, root)
@@ -47,6 +48,7 @@ class ScoreFunctionPlanner(DiffusionPlanner):
             ("min_progress_ratio", min_progress_ratio),
             ("min_speed_mps", min_speed_mps),
             ("speed_horizon_steps", speed_horizon_steps),
+            ("speed_gate_mode", speed_gate_mode),
         ):
             if value is not None:
                 self.settings["refinement"][key] = value
@@ -59,6 +61,11 @@ class ScoreFunctionPlanner(DiffusionPlanner):
         validate_speed_gate(
             self.settings["refinement"].get("min_speed_mps", 0.0),
             self.settings["refinement"].get("speed_horizon_steps", 10),
+            future_len=80,
+        )
+        validate_speed_gate_mode(
+            self.settings["refinement"].get("speed_gate_mode", "all"),
+            speed_horizon_steps=self.settings["refinement"].get("speed_horizon_steps", 10),
             future_len=80,
         )
         if reference_seed is not None:

@@ -23,6 +23,7 @@ class ScoreRefinedPlanner(nn.Module):
         min_progress_ratio=0.0,
         min_speed_mps=0.0,
         speed_horizon_steps=10,
+        speed_gate_mode="all",
     ):
         super().__init__()
         self.base_model = base_model.eval().requires_grad_(False)
@@ -35,6 +36,7 @@ class ScoreRefinedPlanner(nn.Module):
         self.min_progress_ratio = min_progress_ratio
         self.min_speed_mps = min_speed_mps
         self.speed_horizon_steps = speed_horizon_steps
+        self.speed_gate_mode = speed_gate_mode
         self.last_refinement_trace = None
         self.record_trace = False
         self.last_baseline_ego = None
@@ -76,6 +78,7 @@ class ScoreRefinedPlanner(nn.Module):
             min_progress_ratio=self.min_progress_ratio,
             min_speed_mps=self.min_speed_mps,
             speed_horizon_steps=self.speed_horizon_steps,
+            speed_gate_mode=self.speed_gate_mode,
         )
         if trace.get("speed_gated", False):
             self.last_refinement_trace = trace

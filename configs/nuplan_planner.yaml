@@ -14,6 +14,7 @@ score_function_planner:
   min_progress_ratio: 0.0
   min_speed_mps: 0.0
   speed_horizon_steps: 10
+  speed_gate_mode: all
   reference_seed: null
   trace_dir: /mnt/pai-hdd/wangyikai/outputs/score_function/nuplan_trace_run1
   past_trajectory_sampling:

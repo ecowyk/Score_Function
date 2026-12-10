@@ -15,7 +15,11 @@ from score_function.utils.normalizer import (
     project_heading,
 )
 from score_function.utils.progress_projection import validate_min_progress_ratio
-from score_function.utils.speed_gate import validate_speed_gate
+from score_function.utils.speed_gate import (
+    LAUNCH_DECEL_TOL_MPS,
+    validate_speed_gate,
+    validate_speed_gate_mode,
+)
 from score_function.utils.temporal_weights import (
     temporal_weight_values,
     validate_temporal_ramp,
@@ -44,6 +48,35 @@ def compute_planned_speed_mps(
     seq = torch.cat([origin, physical_xy], dim=1)
     seg_lengths = torch.linalg.vector_norm(seq[:, 1:] - seq[:, :-1], dim=-1)
     return seg_lengths.sum(dim=1) / (float(horizon) * dt)
+
+
+def compute_planned_segment_speeds_mps(
+    initial_norm: torch.Tensor,
+    normalizer,
+    speed_horizon_steps: int = 10,
+    step_dt: float = 0.1,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Compute average planned speeds (m/s) over [0, H) and [H, 2H) steps, each [B]."""
+    future_len = int(initial_norm.shape[1])
+    _, horizon, dt = validate_speed_gate(
+        0.0,
+        speed_horizon_steps,
+        future_len=future_len,
+        step_dt=step_dt,
+    )
+    validate_speed_gate_mode("launch_only", speed_horizon_steps=horizon, future_len=future_len)
+    physical_xy = denormalize_ego_future(initial_norm, normalizer)[:, : 2 * horizon, :2]
+    origin = torch.zeros(
+        (physical_xy.shape[0], 1, 2),
+        device=physical_xy.device,
+        dtype=physical_xy.dtype,
+    )
+    seq = torch.cat([origin, physical_xy], dim=1)
+    seg_lengths = torch.linalg.vector_norm(seq[:, 1:] - seq[:, :-1], dim=-1)
+    denom = float(horizon) * dt
+    near_speed = seg_lengths[:, :horizon].sum(dim=1) / denom
+    next_speed = seg_lengths[:, horizon : 2 * horizon].sum(dim=1) / denom
+    return near_speed, next_speed
 
 
 def project_progress(
@@ -132,6 +165,7 @@ def refine_ego(
     min_progress_ratio: float = 0.0,
     min_speed_mps: float = 0.0,
     speed_horizon_steps: int = 10,
+    speed_gate_mode: str = "all",
 ) -> tuple[torch.Tensor, dict]:
     """Apply exactly K updates x += gamma*sigma^2*s(x,C,R), without adding noise.
 
@@ -157,6 +191,11 @@ def refine_ego(
         speed_horizon_steps,
         future_len=int(initial_norm.shape[1]),
     )
+    speed_gate_mode = validate_speed_gate_mode(
+        speed_gate_mode,
+        speed_horizon_steps=speed_horizon_steps,
+        future_len=int(initial_norm.shape[1]),
+    )
     disabled = gamma == 0 or steps == 0
     trace = {
         "sigma": float(sigma),
@@ -172,7 +211,9 @@ def refine_ego(
         "progress_projection_applied_steps": 0,
         "min_speed_mps": float(min_speed_mps),
         "speed_horizon_steps": int(speed_horizon_steps),
+        "speed_gate_mode": str(speed_gate_mode),
         "initial_planned_speed_mps": None,
+        "initial_next_speed_mps": None,
         "speed_gated": False,
         "trajectories": [initial_norm.cpu().tolist()] if record_trace else [],
         "scores": [],
@@ -191,11 +232,23 @@ def refine_ego(
         return initial_norm, trace
     active_mask = None
     if min_speed_mps > 0.0:
-        planned_speed = compute_planned_speed_mps(
-            initial_norm, normalizer, speed_horizon_steps=speed_horizon_steps
-        )
-        trace["initial_planned_speed_mps"] = [float(v) for v in planned_speed.cpu().tolist()]
-        active_flags = planned_speed >= min_speed_mps
+        if speed_gate_mode == "launch_only":
+            near_speed, next_speed = compute_planned_segment_speeds_mps(
+                initial_norm, normalizer, speed_horizon_steps=speed_horizon_steps
+            )
+            trace["initial_planned_speed_mps"] = [float(v) for v in near_speed.cpu().tolist()]
+            trace["initial_next_speed_mps"] = [float(v) for v in next_speed.cpu().tolist()]
+            # Gate only standstill/slow launch (or steady creep); release braking (next < near - tol).
+            gated_flags = (near_speed < min_speed_mps) & (
+                next_speed >= near_speed - LAUNCH_DECEL_TOL_MPS
+            )
+            active_flags = ~gated_flags
+        else:
+            planned_speed = compute_planned_speed_mps(
+                initial_norm, normalizer, speed_horizon_steps=speed_horizon_steps
+            )
+            trace["initial_planned_speed_mps"] = [float(v) for v in planned_speed.cpu().tolist()]
+            active_flags = planned_speed >= min_speed_mps
         if not bool(active_flags.any().item()):
             trace["speed_gated"] = True
             return initial_norm, trace

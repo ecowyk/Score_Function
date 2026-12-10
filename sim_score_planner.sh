@@ -25,6 +25,8 @@ Options (corresponding environment variable in parentheses):
   --min-speed-mps V   Standstill speed gate in m/s; skip refinement below V, 0=off (MIN_SPEED_MPS; 0.0)
   --speed-horizon-steps H
                       Steps (0.1s each) used to compute planned speed (SPEED_HORIZON_STEPS; 10)
+  --speed-gate-mode MODE
+                      Speed gate mode: all or launch_only (SPEED_GATE_MODE; all)
   --reference-seed N  Optional override for score config reference_seed (REFERENCE_SEED; unset)
   --gpus LIST         Comma-separated available GPU IDs (EVAL_GPUS; existing mask or 0)
   --python PATH       Python in the prepared diffusion_planner environment (PY; python)
@@ -66,6 +68,7 @@ RAMP_MODE="${RAMP_MODE:-linear}"
 MIN_PROGRESS_RATIO="${MIN_PROGRESS_RATIO:-0.0}"
 MIN_SPEED_MPS="${MIN_SPEED_MPS:-0.0}"
 SPEED_HORIZON_STEPS="${SPEED_HORIZON_STEPS:-10}"
+SPEED_GATE_MODE="${SPEED_GATE_MODE:-all}"
 REFERENCE_SEED="${REFERENCE_SEED:-}"
 EVAL_GPUS="${EVAL_GPUS:-${CUDA_VISIBLE_DEVICES:-0}}"
 SPLIT="${SPLIT:-test14-hard}"
@@ -78,7 +81,7 @@ while (( $# )); do
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --dry-run) DRY_RUN=1; shift; continue ;;
-    --config|--checkpoint|--name|--steps|--gamma|--near-horizon-ramp-steps|--near-horizon-ramp-mode|--min-progress-ratio|--min-speed-mps|--speed-horizon-steps|--reference-seed|--gpus|--python|--root|--split|--challenge|--gpu-fraction|--threads)
+    --config|--checkpoint|--name|--steps|--gamma|--near-horizon-ramp-steps|--near-horizon-ramp-mode|--min-progress-ratio|--min-speed-mps|--speed-horizon-steps|--speed-gate-mode|--reference-seed|--gpus|--python|--root|--split|--challenge|--gpu-fraction|--threads)
       (( $# >= 2 )) && [[ -n "$2" && "$2" != --* ]] || die "$1 requires a value." ;;
     *) die "Unknown option: $1 (use --help)." ;;
   esac
@@ -93,6 +96,7 @@ while (( $# )); do
     --min-progress-ratio) MIN_PROGRESS_RATIO="$2" ;;
     --min-speed-mps) MIN_SPEED_MPS="$2" ;;
     --speed-horizon-steps) SPEED_HORIZON_STEPS="$2" ;;
+    --speed-gate-mode) SPEED_GATE_MODE="$2" ;;
     --reference-seed) REFERENCE_SEED="$2" ;;
     --gpus) EVAL_GPUS="$2" ;;
     --python) PY="$2" ;;
@@ -123,6 +127,13 @@ esac
   || die '--min-speed-mps must be a nonnegative number, e.g. 1.5.'
 [[ "$SPEED_HORIZON_STEPS" =~ ^[1-9][0-9]*$ ]] && (( SPEED_HORIZON_STEPS <= 80 )) \
   || die '--speed-horizon-steps must be an integer in [1, 80].'
+case "$SPEED_GATE_MODE" in
+  all) ;;
+  launch_only)
+    (( 2 * SPEED_HORIZON_STEPS <= 80 )) \
+      || die '--speed-gate-mode launch_only requires 2*speed_horizon_steps <= 80.' ;;
+  *) die '--speed-gate-mode must be all or launch_only.' ;;
+esac
 if [[ -n "$REFERENCE_SEED" ]]; then
   [[ "$REFERENCE_SEED" =~ ^[0-9]+$ ]] || die '--reference-seed must be a nonnegative integer.'
 fi
@@ -169,6 +180,9 @@ fi
 SPEED_TAG=""
 if [[ "$MIN_SPEED_MPS" != "0" && "$MIN_SPEED_MPS" != "0.0" ]]; then
   SPEED_TAG="_vmin${MIN_SPEED_MPS//./}_h${SPEED_HORIZON_STEPS}"
+  if [[ "$SPEED_GATE_MODE" == "launch_only" ]]; then
+    SPEED_TAG="${SPEED_TAG}_launch"
+  fi
 fi
 SEED_TAG=""
 if [[ -n "$REFERENCE_SEED" ]]; then
@@ -202,6 +216,7 @@ CMD=(
   "planner.score_function_planner.min_progress_ratio=$MIN_PROGRESS_RATIO"
   "planner.score_function_planner.min_speed_mps=$MIN_SPEED_MPS"
   "planner.score_function_planner.speed_horizon_steps=$SPEED_HORIZON_STEPS"
+  "planner.score_function_planner.speed_gate_mode=$SPEED_GATE_MODE"
   "planner.score_function_planner.reference_seed=$REF_SEED_ARG"
   planner.score_function_planner.trace_dir=null
   "scenario_builder=$SCENARIO_BUILDER" "scenario_filter=$SPLIT"

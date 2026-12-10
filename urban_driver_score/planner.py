@@ -17,7 +17,7 @@ from nuplan.planning.simulation.trajectory.interpolated_trajectory import Interp
 from score_function.model.refinement import refine_ego
 from score_function.utils.normalizer import denormalize_ego_future, normalize_ego_future
 from score_function.utils.progress_projection import validate_min_progress_ratio
-from score_function.utils.speed_gate import validate_speed_gate
+from score_function.utils.speed_gate import validate_speed_gate, validate_speed_gate_mode
 from score_function.utils.temporal_weights import validate_temporal_ramp
 from urban_driver_score.geometry import physical_to_poses, sample_native
 
@@ -32,7 +32,7 @@ class UrbanDriverScorePlanner(AbstractPlanner):
                  audit_dir=None, device="cuda",
                  near_horizon_ramp_steps=0, near_horizon_ramp_mode="linear",
                  min_progress_ratio=0.0,
-                 min_speed_mps=0.0, speed_horizon_steps=10):
+                 min_speed_mps=0.0, speed_horizon_steps=10, speed_gate_mode="all"):
         if (
             isinstance(steps, bool)
             or not isinstance(steps, int)
@@ -57,6 +57,9 @@ class UrbanDriverScorePlanner(AbstractPlanner):
         min_speed, speed_horizon, _ = validate_speed_gate(
             min_speed_mps, speed_horizon_steps, future_len=80
         )
+        gate_mode = validate_speed_gate_mode(
+            speed_gate_mode, speed_horizon_steps=speed_horizon, future_len=80
+        )
         self.model_config = model_config
         self.checkpoint_path = checkpoint_path
         self.score_config, self.score_checkpoint = score_config, score_checkpoint
@@ -66,6 +69,7 @@ class UrbanDriverScorePlanner(AbstractPlanner):
         self.min_progress_ratio = progress_ratio
         self.min_speed_mps = min_speed
         self.speed_horizon_steps = speed_horizon
+        self.speed_gate_mode = gate_mode
         self.audit_dir, self.device = audit_dir, device
         self._native = None
 
@@ -137,7 +141,8 @@ class UrbanDriverScorePlanner(AbstractPlanner):
             near_horizon_ramp_mode=self.near_horizon_ramp_mode,
             min_progress_ratio=self.min_progress_ratio,
             min_speed_mps=self.min_speed_mps,
-            speed_horizon_steps=self.speed_horizon_steps)
+            speed_horizon_steps=self.speed_horizon_steps,
+            speed_gate_mode=self.speed_gate_mode)
         speed_gated = bool(trace.get("speed_gated", False))
         if speed_gated:
             if trace["completed_steps"] != 0:
@@ -161,7 +166,9 @@ class UrbanDriverScorePlanner(AbstractPlanner):
                          progress_projection_applied_steps=trace.get("progress_projection_applied_steps", 0),
                          min_speed_mps=self.min_speed_mps,
                          speed_horizon_steps=self.speed_horizon_steps,
+                         speed_gate_mode=self.speed_gate_mode,
                          initial_planned_speed_mps=trace.get("initial_planned_speed_mps"),
+                         initial_next_speed_mps=trace.get("initial_next_speed_mps"),
                          speed_gated=speed_gated,
                          timestamp_us=ego.time_point.time_us,
                          native_pose_count=self.native_pose_count, score_pose_count=80,

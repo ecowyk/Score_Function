@@ -27,7 +27,11 @@ import analyze_reactive_failures as failure_diag
 import evaluate_flow_score_queue as flow_queue
 import evaluate_native_score_queue as shared
 from score_function.utils.progress_projection import validate_min_progress_ratio
-from score_function.utils.speed_gate import validate_speed_gate
+from score_function.utils.speed_gate import (
+    VALID_SPEED_GATE_MODES,
+    validate_speed_gate,
+    validate_speed_gate_mode,
+)
 from score_function.utils.temporal_weights import VALID_RAMP_MODES, validate_temporal_ramp
 
 
@@ -49,12 +53,16 @@ def make_projected_config(
     min_progress_ratio: float,
     min_speed_mps: float,
     speed_horizon_steps: int,
+    speed_gate_mode: str,
     workers: int,
     seed: int,
 ) -> dict:
     validate_temporal_ramp(ramp_steps, ramp_mode, future_len=80)
     alpha = validate_min_progress_ratio(min_progress_ratio)
     vmin, speed_h, _ = validate_speed_gate(min_speed_mps, speed_horizon_steps, future_len=80)
+    gate_mode = validate_speed_gate_mode(
+        speed_gate_mode, speed_horizon_steps=speed_h, future_len=80
+    )
     if steps < 1 or not math.isfinite(gamma) or gamma <= 0.0 or not math.isfinite(sigma) or sigma <= 0.0:
         raise ValueError(f"Invalid refinement params: steps={steps}, gamma={gamma}, sigma={sigma}")
     cfg = shared.execution_config(base_cfg, out, workers)
@@ -78,6 +86,7 @@ def make_projected_config(
             "min_progress_ratio": float(alpha),
             "min_speed_mps": float(vmin),
             "speed_horizon_steps": int(speed_h),
+            "speed_gate_mode": str(gate_mode),
             "evaluation_seed": int(seed),
             "cfg_weight": float(cfg_weight),
             "device": "cuda",
@@ -108,6 +117,7 @@ def check_flexible_audits(
     expected_min_progress_ratio: float,
     expected_min_speed_mps: float,
     expected_speed_horizon_steps: int,
+    expected_speed_gate_mode: str,
     expected_seed: int,
 ) -> None:
     paths = sorted((directory / "refinement_audit").glob("*.json"))
@@ -150,6 +160,8 @@ def check_flexible_audits(
             raise ValueError(f"{path}: min_speed_mps mismatch")
         if audit.get("speed_horizon_steps") != expected_speed_horizon_steps:
             raise ValueError(f"{path}: speed_horizon_steps mismatch")
+        if audit.get("speed_gate_mode", "all") != expected_speed_gate_mode:
+            raise ValueError(f"{path}: speed_gate_mode mismatch")
 
 
 def validate_stage(
@@ -166,6 +178,7 @@ def validate_stage(
     expected_min_progress_ratio: float,
     expected_min_speed_mps: float,
     expected_speed_horizon_steps: int,
+    expected_speed_gate_mode: str,
 ):
     result = shared.validate_reuse(directory, cfg, keys)
     check_flexible_audits(
@@ -180,6 +193,7 @@ def validate_stage(
         expected_min_progress_ratio=expected_min_progress_ratio,
         expected_min_speed_mps=expected_min_speed_mps,
         expected_speed_horizon_steps=expected_speed_horizon_steps,
+        expected_speed_gate_mode=expected_speed_gate_mode,
         expected_seed=int(cfg["planner"]["flow_score"]["evaluation_seed"]),
     )
     return result
@@ -255,6 +269,12 @@ def main(argv: list[str] | None = None) -> int:
         default=10,
         help="Number of 0.1s future steps used to compute planned speed (default 10 = 1.0s).",
     )
+    parser.add_argument(
+        "--speed-gate-mode",
+        choices=VALID_SPEED_GATE_MODES,
+        default="all",
+        help="Speed gate mode: 'all' (gate any v_near < vmin) or 'launch_only' (skip only non-braking low-speed launch: v_near < vmin and v_next >= v_near).",
+    )
     parser.add_argument("--cfg-weight", type=float, choices=(1.0, 1.8), default=1.8)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--seed", type=int, default=None, help="Optional override; defaults to reference K0 seed.")
@@ -265,6 +285,9 @@ def main(argv: list[str] | None = None) -> int:
     validate_temporal_ramp(args.ramp_steps, args.ramp_mode, future_len=80)
     alpha = validate_min_progress_ratio(args.min_progress_ratio)
     vmin, speed_h, _ = validate_speed_gate(args.min_speed_mps, args.speed_horizon_steps, future_len=80)
+    gate_mode = validate_speed_gate_mode(
+        args.speed_gate_mode, speed_horizon_steps=speed_h, future_len=80
+    )
     reference_k0 = args.reference_k0.expanduser().resolve()
     out = args.output.expanduser().resolve()
 
@@ -309,6 +332,8 @@ def main(argv: list[str] | None = None) -> int:
         tag_parts.append("prog" + f"{alpha:g}".replace(".", ""))
     if vmin > 0.0:
         tag_parts.append("vmin" + f"{vmin:g}".replace(".", "") + f"_h{speed_h}")
+        if gate_mode == "launch_only":
+            tag_parts.append("launch")
     run_tag = "_".join(tag_parts)
     refined_dir = out / run_tag
 
@@ -317,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
         f"  scenarios={len(keys)}, K0={k0_score:.4f}, seed={seed}, observation={observation_target}\n"
         f"  score_checkpoint={score_checkpoint}\n"
         f"  steps={args.steps}, gamma={args.gamma}, sigma={sigma_val}, "
-        f"min_speed_mps={vmin} (horizon={speed_h}), min_progress_ratio={alpha}, "
+        f"min_speed_mps={vmin} (horizon={speed_h}, mode={gate_mode}), min_progress_ratio={alpha}, "
         f"ramp_steps={args.ramp_steps} ({args.ramp_mode}), cfg_weight={args.cfg_weight}",
         flush=True,
     )
@@ -339,6 +364,7 @@ def main(argv: list[str] | None = None) -> int:
         min_progress_ratio=alpha,
         min_speed_mps=vmin,
         speed_horizon_steps=speed_h,
+        speed_gate_mode=gate_mode,
         workers=args.workers,
         seed=seed,
     )
@@ -395,6 +421,7 @@ def main(argv: list[str] | None = None) -> int:
             expected_min_progress_ratio=alpha,
             expected_min_speed_mps=vmin,
             expected_speed_horizon_steps=speed_h,
+            expected_speed_gate_mode=gate_mode,
         )
         print(f"SMOKE PASS: {smoke_dir}", flush=True)
 
@@ -415,6 +442,7 @@ def main(argv: list[str] | None = None) -> int:
         expected_min_progress_ratio=alpha,
         expected_min_speed_mps=vmin,
         expected_speed_horizon_steps=speed_h,
+        expected_speed_gate_mode=gate_mode,
     )
 
     print(

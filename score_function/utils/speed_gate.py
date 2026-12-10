@@ -11,6 +11,30 @@ from __future__ import annotations
 
 import math
 
+VALID_SPEED_GATE_MODES = ("all", "launch_only")
+# Tiny tolerance (m/s) so float32 normalization round-trip on constant-speed creep
+# is not misclassified as braking in launch_only mode.
+LAUNCH_DECEL_TOL_MPS = 1e-4
+
+
+def validate_speed_gate_mode(
+    speed_gate_mode: str = "all",
+    *,
+    speed_horizon_steps: int = 10,
+    future_len: int = 80,
+) -> str:
+    """Validate speed-gate mode ('all' or 'launch_only') and horizon sufficiency."""
+    if not isinstance(speed_gate_mode, str) or speed_gate_mode not in VALID_SPEED_GATE_MODES:
+        raise ValueError(
+            f"speed_gate_mode must be one of {VALID_SPEED_GATE_MODES}, got {speed_gate_mode!r}"
+        )
+    if speed_gate_mode == "launch_only" and 2 * speed_horizon_steps > future_len:
+        raise ValueError(
+            f"launch_only requires 2*speed_horizon_steps <= future_len "
+            f"(got 2*{speed_horizon_steps} > {future_len})"
+        )
+    return speed_gate_mode
+
 
 def validate_speed_gate(
     min_speed_mps: float = 0.0,
@@ -60,3 +84,46 @@ def planned_speed_mps_xy(
         total_dist += math.hypot(x - prev_x, y - prev_y)
         prev_x, prev_y = x, y
     return total_dist / (horizon * dt)
+
+
+def planned_segment_speeds_mps_xy(
+    xy_points: list[tuple[float, float]],
+    speed_horizon_steps: int = 10,
+    step_dt: float = 0.1,
+) -> tuple[float, float]:
+    """Compute average planned speed over [0, H) and [H, 2H) steps (m/s)."""
+    if not xy_points:
+        raise ValueError("xy_points must be non-empty")
+    _, horizon, dt = validate_speed_gate(
+        0.0, speed_horizon_steps, future_len=len(xy_points), step_dt=step_dt
+    )
+    validate_speed_gate_mode("launch_only", speed_horizon_steps=horizon, future_len=len(xy_points))
+    prev_x, prev_y = 0.0, 0.0
+    near_dist = 0.0
+    for idx in range(horizon):
+        x, y = float(xy_points[idx][0]), float(xy_points[idx][1])
+        near_dist += math.hypot(x - prev_x, y - prev_y)
+        prev_x, prev_y = x, y
+    next_dist = 0.0
+    for idx in range(horizon, 2 * horizon):
+        x, y = float(xy_points[idx][0]), float(xy_points[idx][1])
+        next_dist += math.hypot(x - prev_x, y - prev_y)
+        prev_x, prev_y = x, y
+    denom = horizon * dt
+    return near_dist / denom, next_dist / denom
+
+
+def should_gate_speed(
+    near_speed_mps: float,
+    next_speed_mps: float,
+    min_speed_mps: float,
+    speed_gate_mode: str = "all",
+) -> bool:
+    """Return True if refinement should be skipped for this proposal."""
+    if min_speed_mps <= 0.0:
+        return False
+    if speed_gate_mode == "all":
+        return near_speed_mps < min_speed_mps
+    if speed_gate_mode == "launch_only":
+        return near_speed_mps < min_speed_mps and next_speed_mps >= near_speed_mps - LAUNCH_DECEL_TOL_MPS
+    raise ValueError(f"Unsupported speed_gate_mode: {speed_gate_mode!r}")
