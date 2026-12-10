@@ -5,7 +5,7 @@ out=$root/dataset/nuplan/exp/friday_relay_1211
 dir=$(cd -- "$(dirname -- "$0")" && pwd)
 repo=$(cd -- "$dir/../.." && pwd)
 if [[ $# -lt 2 || $1 != --gpus ]]; then
-  echo "Usage: bash $dir/start.sh --gpus 0,1,2,3,4,5,6,7 [--no-wait] [--tasks b4096_wsd,b2048_wsd,deep4x256]" >&2
+  echo "Usage: bash $dir/start.sh --gpus 0,1,2,3,4,5,6,7 [--no-wait] [--tasks b4096_wsd,b2048_wsd,deep4x256_full]" >&2
   exit 2
 fi
 py="$root/envs/diffusion_planner/bin/python"

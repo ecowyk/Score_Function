@@ -5,18 +5,19 @@ import json
 import math
 from pathlib import Path
 import sys
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO))
 
 from score_function.utils.config import load_config, model_config
-from score_function.utils.training_budget import learning_rate_at_step
+from score_function.utils.training_budget import learning_rate_at_step, training_budget
+from scripts.friday_relay_1211 import relay
+from scripts.prepare_nuplan_batch4096 import validate_reference
 
 ROOT = Path("/home/data/wyk").resolve()
 EXP = ROOT / "dataset/nuplan/exp"
-B4096_SCORE = ROOT / "outputs/score_aligned_1004/S10_G_batch4096_20261202/runs/S10-G-b4096/score"
-B2048_SCORE = ROOT / "outputs/score_aligned_1004/G_sigma_1012_8gpu_v1/runs/S10-G/score"
 
 
 def check_schedules():
@@ -35,18 +36,6 @@ def check_schedules():
     assert 2.4e-4 < lrmid < 2.7e-4, lrmid
     assert math.isclose(lrend, 1e-5, rel_tol=1e-6), lrend
 
-    cfg_wc = dict(
-        lr_schedule="warmup_cosine",
-        learning_rate=5e-4,
-        warmup_learning_rate=5e-5,
-        min_learning_rate=1e-5,
-        warmup_epochs=5,
-        max_epochs=250,
-        minimum_updates=0,
-    )
-    assert math.isclose(learning_rate_at_step(cfg_wc, 0, 462, 5e-4), 5e-5, rel_tol=1e-6)
-    assert math.isclose(learning_rate_at_step(cfg_wc, 5 * 462, 462, 5e-4), 5e-4, rel_tol=1e-6)
-    assert math.isclose(learning_rate_at_step(cfg_wc, 250 * 462 - 1, 462, 5e-4), 1e-5, rel_tol=1e-6)
     print(f"[OK] LR schedules verified (cosine_decay: {lr0:.1e} -> {lrmid:.2e} -> {lrend:.1e})")
 
 
@@ -72,47 +61,33 @@ def check_models():
     print(f"[OK] Models verified: 1-block 192d = {p1/1e6:.2f}M params | 4-block 256d = {p4/1e6:.2f}M params")
 
 
-def check_server_assets(tasks):
-    import copy, tempfile
-    deep_source = B2048_SCORE if (B2048_SCORE / "config.json").is_file() else B4096_SCORE
-    for label, sdir in (("B4096", B4096_SCORE), ("B2048", B2048_SCORE)):
-        wsd = f"{label.lower()}_wsd" in tasks
-        deep = "deep4x256" in tasks and sdir == deep_source
-        if not (wsd or deep):
+def check_server_assets(tasks, num_gpus):
+    for spec in relay.prepare_task_specs(num_gpus):
+        if spec["name"] not in tasks:
             continue
-        cfg_p = sdir / "config.json"
-        last_p = sdir / "last.pt"
-        ok_cfg = cfg_p.is_file()
-        ok_last = last_p.is_file()
-        if not ok_cfg or (wsd and not ok_last):
-            raise FileNotFoundError(f"{label}: config={ok_cfg} last.pt={ok_last} ({sdir})")
-        print(f"[OK] {label} required source files found ({sdir})")
-        if ok_cfg:
-            base_cfg = load_config(str(cfg_p), str(ROOT))
-            # Dry-run validate WSD and Deep config schemas
-            with tempfile.TemporaryDirectory() as td:
-                c_wsd = copy.deepcopy(base_cfg)
-                c_wsd["training"].update(
-                    max_epochs=150, minimum_epochs=150, minimum_updates=0, warmup_epochs=0,
-                    lr_schedule="cosine_decay", learning_rate=5e-4, min_learning_rate=1e-5,
-                    early_stopping=False, init_from_checkpoint=str(last_p),
-                )
-                p1 = Path(td) / "wsd.json"
-                p1.write_text(json.dumps(c_wsd), encoding="utf-8")
-                load_config(str(p1), str(ROOT))
-
-                c_deep = copy.deepcopy(base_cfg)
-                c_deep["model"].update(hidden_dim=256, num_heads=8, num_blocks=4, temporal_attention=True)
-                c_deep["training"].update(
-                    batch_size=2048, microbatch_size=128, max_epochs=250, minimum_epochs=250,
-                    minimum_updates=0, warmup_epochs=5, lr_schedule="warmup_cosine",
-                    learning_rate=5e-4, warmup_learning_rate=5e-5, min_learning_rate=1e-5,
-                    early_stopping=False,
-                )
-                p2 = Path(td) / "deep.json"
-                p2.write_text(json.dumps(c_deep), encoding="utf-8")
-                load_config(str(p2), str(ROOT))
-    print("[OK] WSD & Deep4x256 config schemas validated via load_config()")
+        with tempfile.TemporaryDirectory() as td:
+            config_path = relay.build_train_config(dict(spec, run_root=Path(td)))
+            cfg = load_config(str(config_path), str(ROOT))
+        if spec["mode"] == "deep":
+            source = load_config(str(relay.B2048_SRC / "config.json"), str(ROOT))
+            score = relay.B2048_SRC
+            info = relay.read_json(score / "model_info.json")
+            validate_reference(source, info, relay.read_json(score / "status.json"), score.parent)
+            if source["training"]["sigma"] != 0.1:
+                raise ValueError("Full deep training needs the original S10-G sigma=0.1 reference")
+            if relay.file_hash(cfg["cache"]) != relay.read_json(score / "provenance.json")["cache_sha256"]:
+                raise ValueError("Full deep training cache differs from the original S10-G cache")
+            tr = cfg["training"]
+            if tr != source["training"]:
+                raise ValueError("Full deep run must inherit the B2048 training settings")
+            budget = training_budget(tr, info["train_samples"])
+            if (budget["updates_per_epoch"], budget["planned_epochs"],
+                    budget["planned_optimizer_updates"]) != (462, 529, 244398):
+                raise ValueError(f"Unexpected full deep training budget: {budget}")
+            for step, desired_lr in ((0, 5e-5), (4 * 462, 5e-4), (244398 - 1, 5e-4)):
+                if not math.isclose(learning_rate_at_step(tr, step, 462, 5e-4), desired_lr):
+                    raise ValueError(f"Full deep run has incorrect learning rate at step {step}")
+        print(f"[OK] {spec['name']} source and generated training config verified")
 
     inputs_cands = [
         EXP / "friday_relay_1211/inputs.json",
@@ -133,15 +108,21 @@ def check_server_assets(tasks):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--tasks", default="b4096_wsd,b2048_wsd,deep4x256")
+    parser.add_argument("--tasks", default=relay.DEFAULT_TASKS)
     parser.add_argument("--gpus")
     parser.add_argument("--no-wait", action="store_true")
-    tasks = set(parser.parse_args().tasks.split(","))
-    if not tasks <= {"b4096_wsd", "b2048_wsd", "deep4x256"}:
+    args = parser.parse_args()
+    tasks = relay.selected_tasks(args.tasks)
+    if not tasks <= set(relay.DEFAULT_TASKS.split(",")):
         parser.error("Unknown or empty task name")
+    ids = args.gpus.split(",") if args.gpus else [str(i) for i in range(8)]
+    if not all(g.isdigit() for g in ids) or len(set(ids)) != len(ids):
+        parser.error("Invalid --gpus list")
+    if "deep4x256_full" in tasks and len(ids) != 8:
+        parser.error("Full B2048 deep training requires exactly 8 GPUs")
     check_schedules()
     check_models()
-    check_server_assets(tasks)
+    check_server_assets(tasks, len(ids))
     print("[PREFLIGHT PASS] All Friday relay checks passed.")
 
 

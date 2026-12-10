@@ -2,7 +2,7 @@
 """Friday 3-Task Auto-Relay (waits for b4096_vmin0_rest8_1210 to finish, then runs 3 clean vanilla-DSM experiments):
   Task 1: B4096-WSD cosine cooldown (5e-4 -> 1e-5, 150 ep) + full 12-cell closed-loop eval (vmin=1.5)
   Task 2: B2048-WSD cosine cooldown (5e-4 -> 1e-5, 75 ep)  + full 12-cell closed-loop eval (vmin=1.5)
-  Task 3: S10-G-Deep4x256 (4 blocks, 256d, ~8M, warmup_cosine 250 ep) + full 12-cell closed-loop eval (vmin=1.5)
+  Task 3: S10-G-Deep4x256 (4 blocks, 256d, ~8M, full S10-G B2048 training, 529 ep) + full 12-cell closed-loop eval (vmin=1.5)
 """
 import argparse
 import copy
@@ -121,6 +121,13 @@ def wait_for_previous_queue():
     time.sleep(15)
 
 
+DEFAULT_TASKS = "b4096_wsd,b2048_wsd,deep4x256_full"
+
+
+def selected_tasks(value):
+    return {"deep4x256_full" if name == "deep4x256" else name for name in value.split(",")}
+
+
 def prepare_task_specs(num_gpus):
     specs = []
     # Task 1: B4096 WSD cosine cooldown (5e-4 -> 1e-5, 150 ep = 34,650 updates)
@@ -131,7 +138,7 @@ def prepare_task_specs(num_gpus):
         "src_score": B4096_SRC,
         "run_root": TRAIN_OUT_ROOT / "S10_G_b4096_wsd_20261211/runs/S10-G-b4096-wsd",
         "mode": "wsd",
-        "max_epochs": 150,
+        "expected_epoch": 150,
         "batch_size": 4096,
         "microbatch_size": b4_mb,
         "validate_every": 5,
@@ -144,22 +151,22 @@ def prepare_task_specs(num_gpus):
         "src_score": B2048_SRC,
         "run_root": TRAIN_OUT_ROOT / "S10_G_b2048_wsd_20261211/runs/S10-G-b2048-wsd",
         "mode": "wsd",
-        "max_epochs": 75,
+        "expected_epoch": 75,
         "batch_size": 2048,
         "microbatch_size": b2_mb,
         "validate_every": 3,
     })
-    # Task 3: S10-G-Deep (4 blocks, 256d, ~8M, warmup_cosine 250 ep, vanilla DSM)
+    # Task 3: S10-G-Deep (4 blocks, 256d, ~8M, full S10-G B2048 training, 529 ep, vanilla DSM)
     specs.append({
-        "name": "deep4x256",
-        "title": "S10-G-Deep4x256 (4blk 256d, 250ep warmup_cosine)",
-        "src_score": B2048_SRC if (B2048_SRC / "config.json").is_file() else B4096_SRC,
-        "run_root": TRAIN_OUT_ROOT / "S10_G_deep4x256_20261211/runs/S10-G-deep4x256",
+        "name": "deep4x256_full",
+        "title": "S10-G-Deep4x256 (B2048, full 529ep, DP warmup)",
+        "src_score": B2048_SRC,
+        "run_root": TRAIN_OUT_ROOT / "S10_G_deep4x256_full_20261211/runs/S10-G-deep4x256-full",
         "mode": "deep",
-        "max_epochs": 250,
+        "expected_epoch": 529,
         "batch_size": 2048,
-        "microbatch_size": 128,
-        "validate_every": 5,
+        "microbatch_size": 256,
+        "validate_every": 1,
     })
     return specs
 
@@ -176,20 +183,19 @@ def build_train_config(spec):
     cfg["output"] = str(run_root)
 
     tr = cfg["training"]
-    tr["batch_size"] = int(spec["batch_size"])
-    tr["microbatch_size"] = int(spec["microbatch_size"])
-    tr["max_epochs"] = int(spec["max_epochs"])
-    tr["minimum_epochs"] = int(spec["max_epochs"])
-    tr["minimum_updates"] = 0
-    tr["early_stopping"] = False
-    tr["validate_every_epochs"] = int(spec["validate_every"])
-    tr["learning_rate"] = 5e-4
-    tr["min_learning_rate"] = 1e-5
-    tr["ema_decay"] = 0.999
-    tr["ema_warmup"] = False
-    tr.pop("lr_reference_updates_per_epoch", None)
-
     if spec["mode"] == "wsd":
+        tr["batch_size"] = int(spec["batch_size"])
+        tr["microbatch_size"] = int(spec["microbatch_size"])
+        tr["max_epochs"] = int(spec["expected_epoch"])
+        tr["minimum_epochs"] = int(spec["expected_epoch"])
+        tr["minimum_updates"] = 0
+        tr["early_stopping"] = False
+        tr["validate_every_epochs"] = int(spec["validate_every"])
+        tr["learning_rate"] = 5e-4
+        tr["min_learning_rate"] = 1e-5
+        tr["ema_decay"] = 0.999
+        tr["ema_warmup"] = False
+        tr.pop("lr_reference_updates_per_epoch", None)
         last_pt = src_score / "last.pt"
         if not last_pt.is_file():
             raise FileNotFoundError(f"Source last.pt missing for WSD: {last_pt}")
@@ -198,11 +204,9 @@ def build_train_config(spec):
         tr["init_from_checkpoint"] = str(last_pt.resolve())
         tr["seed"] = int(tr.get("seed", 20260924)) + 1000
     elif spec["mode"] == "deep":
-        tr["warmup_epochs"] = 5
-        tr["warmup_learning_rate"] = 5e-5
-        tr["lr_schedule"] = "warmup_cosine"
-        tr.pop("init_from_checkpoint", None)
-        tr["seed"] = int(tr.get("seed", 20260924)) + 2000
+        # Keep the archived B2048 training protocol, including seeds and update floor.
+        if tr.get("init_from_checkpoint"):
+            raise ValueError("Expected a from-scratch S10-G reference config")
         cfg["model"]["hidden_dim"] = 256
         cfg["model"]["num_heads"] = 8
         cfg["model"]["num_blocks"] = 4
@@ -358,7 +362,7 @@ def eval_worker(task_name, key, score_cfg_str, score_ckpt_str, attempt_str, work
     row = read_json(OUT / "inputs.json")[key]
     state = load_cpu(score_ckpt)
     task = next(s for s in prepare_task_specs(workers) if s["name"] == task_name)
-    expected_epoch = task["max_epochs"]
+    expected_epoch = task["expected_epoch"]
     expected_steps = expected_epoch * (231 if task["batch_size"] == 4096 else 462)
     if (state.get("epoch") != expected_epoch or state.get("step") != expected_steps
             or state.get("weight_kind") != "ema" or state.get("criterion") != "final_epoch_ema_export"):
@@ -559,7 +563,7 @@ def write_summary():
         "",
         "## 2. 全 12 格闭环对照（均使用统一 `K=20, γ=0.1, vmin=1.5, mode=all`）",
         "",
-        "| 格 | K0 | 旧 S10-G (v0) | B4096 (v1.5) | **B4096-WSD** | **B2048-WSD** | **Deep4x256** |",
+        "| 格 | K0 | 旧 S10-G (v0) | B4096 (v1.5) | **B4096-WSD** | **B2048-WSD** | **Deep4x256 full (529 ep)** |",
         "|---|---:|---:|---:|---:|---:|---:|",
     ])
     task_scores = {s["name"]: {} for s in specs}
@@ -617,7 +621,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gpus", required=True, help="comma-separated physical GPU IDs, e.g. 0,1,2,3,4,5,6,7")
     parser.add_argument("--no-wait", action="store_true", help="Do not wait on b4096_vmin0_rest8_1210/queue.lock")
-    parser.add_argument("--tasks", default="b4096_wsd,b2048_wsd,deep4x256", help="Comma-separated subset of tasks")
+    parser.add_argument("--tasks", default=DEFAULT_TASKS, help="Comma-separated subset of tasks")
     args = parser.parse_args()
 
     ids = args.gpus.split(",")
@@ -634,7 +638,9 @@ def main():
             raise KeyboardInterrupt(f"received signal {sig}")
 
         signal.signal(signal.SIGTERM, stopped)
-        selected = set(args.tasks.split(","))
+        selected = selected_tasks(args.tasks)
+        if "deep4x256_full" in selected and len(ids) != 8:
+            parser.error("The full DP-aligned Task 3 requires 8 GPUs (8 x 256 x 1)")
         available = prepare_task_specs(len(ids))
         unknown = selected - {s["name"] for s in available}
         if unknown:
