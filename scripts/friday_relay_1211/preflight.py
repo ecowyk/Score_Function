@@ -116,7 +116,10 @@ def check_server_assets():
     if found is None:
         raise FileNotFoundError(f"Missing inputs.json in {inputs_cands}")
     data = json.loads(found.read_text(encoding="utf-8"))
-    for key in ("flow_random_NR", "dp_random_NR", "dp_hard_R", "flow_hard_R", "flow_random_R", "flow_hard_NR"):
+    for key in (
+        "dp_val_R", "dp_val_NR", "dp_random_R", "dp_random_NR", "dp_hard_R", "dp_hard_NR",
+        "flow_val_R", "flow_val_NR", "flow_random_R", "flow_random_NR", "flow_hard_R", "flow_hard_NR",
+    ):
         assert key in data and Path(data[key]["k0"]).is_dir(), f"Missing K0 for {key}"
     print(f"[OK] Evaluation manifest verified: {found} (12 cells)")
 

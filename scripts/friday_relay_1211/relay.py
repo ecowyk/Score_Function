@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Friday 3-Task Auto-Relay (waits for b4096_vmin0_rest8_1210 to finish, then runs 3 clean vanilla-DSM experiments):
-  Task 1: B4096-WSD cosine cooldown (5e-4 -> 1e-5, 150 ep) + 6-cell closed-loop eval (vmin=1.5)
-  Task 2: B2048-WSD cosine cooldown (5e-4 -> 1e-5, 75 ep)  + 6-cell closed-loop eval (vmin=1.5)
-  Task 3: S10-G-Deep4x256 (4 blocks, 256d, ~8M, warmup_cosine 250 ep) + 6-cell closed-loop eval (vmin=1.5)
+  Task 1: B4096-WSD cosine cooldown (5e-4 -> 1e-5, 150 ep) + full 12-cell closed-loop eval (vmin=1.5)
+  Task 2: B2048-WSD cosine cooldown (5e-4 -> 1e-5, 75 ep)  + full 12-cell closed-loop eval (vmin=1.5)
+  Task 3: S10-G-Deep4x256 (4 blocks, 256d, ~8M, warmup_cosine 250 ep) + full 12-cell closed-loop eval (vmin=1.5)
 """
 import argparse
 import copy
@@ -37,12 +37,20 @@ B4096_SRC = TRAIN_OUT_ROOT / "S10_G_batch4096_20261202/runs/S10-G-b4096/score"
 B2048_SRC = TRAIN_OUT_ROOT / "G_sigma_1012_8gpu_v1/runs/S10-G/score"
 
 EVAL_CELLS = (
+    # Phase A: 8 fast test14 cells first (~2h)
     "flow_random_NR",
     "dp_random_NR",
     "dp_hard_R",
     "flow_hard_R",
     "flow_random_R",
     "flow_hard_NR",
+    "dp_hard_NR",
+    "dp_random_R",
+    # Phase B: 4 val14 cells (1118 scenarios each) to complete 12/12
+    "dp_val_NR",
+    "flow_val_NR",
+    "dp_val_R",
+    "flow_val_R",
 )
 SEED = 20260922
 DP_TARGET = "score_function.planner.planner.ScoreFunctionPlanner"
@@ -480,7 +488,7 @@ def write_summary():
 
     lines.extend([
         "",
-        "## 2. 6 格核心闭环对照（均使用统一 `K=20, γ=0.1, vmin=1.5, mode=all`）",
+        "## 2. 全 12 格闭环对照（均使用统一 `K=20, γ=0.1, vmin=1.5, mode=all`）",
         "",
         "| 格 | K0 | 旧 S10-G (v0) | B4096 (v1.5) | **B4096-WSD** | **B2048-WSD** | **Deep4x256** |",
         "|---|---:|---:|---:|---:|---:|---:|",
@@ -492,7 +500,11 @@ def write_summary():
             if df.is_file():
                 task_scores[s["name"]][key] = read_json(df)
 
-    for key in EVAL_CELLS:
+    display_order = (
+        "dp_val_R", "dp_val_NR", "dp_random_R", "dp_random_NR", "dp_hard_R", "dp_hard_NR",
+        "flow_val_R", "flow_val_NR", "flow_random_R", "flow_random_NR", "flow_hard_R", "flow_hard_NR",
+    )
+    for key in display_order:
         row = inputs[key]
         k0 = float(row["k0_score"])
         old = float(row["old_score"])
@@ -512,8 +524,14 @@ def write_summary():
         recs = task_scores[s["name"]]
         if recs:
             ds = [float(r["delta_vs_k0"]) for r in recs.values()]
+            ds_r = [float(r["delta_vs_k0"]) for k, r in recs.items() if k.endswith("_R")]
+            ds_nr = [float(r["delta_vs_k0"]) for k, r in recs.items() if k.endswith("_NR")]
             pos = sum(1 for d in ds if d > 0)
-            lines.append(f"- **`{s['name']}`** ({len(recs)}/6 完成)：正格 **{pos}/{len(recs)}**，平均 Δ vs K0 = **`{sum(ds)/len(ds):+.4f}`**")
+            r_str = f"R均值 `{sum(ds_r)/len(ds_r):+.4f}` ({sum(d>0 for d in ds_r)}/{len(ds_r)})" if ds_r else "R待跑"
+            nr_str = f"NR均值 `{sum(ds_nr)/len(ds_nr):+.4f}` ({sum(d>0 for d in ds_nr)}/{len(ds_nr)})" if ds_nr else "NR待跑"
+            lines.append(
+                f"- **`{s['name']}`** ({len(recs)}/12 完成)：正格 **{pos}/{len(recs)}**，总均值 Δ = **`{sum(ds)/len(ds):+.4f}`** | {r_str} | {nr_str}"
+            )
 
     text = "\n".join(lines) + "\n"
     (OUT / "SUMMARY.md").write_text(text, encoding="utf-8")
