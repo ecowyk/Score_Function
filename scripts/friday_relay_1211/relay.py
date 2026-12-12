@@ -2,7 +2,8 @@
 """Friday 3-Task Auto-Relay (waits for b4096_vmin0_rest8_1210 to finish, then runs 3 clean vanilla-DSM experiments):
   Task 1: B4096-WSD cosine cooldown (5e-4 -> 1e-5, 150 ep) + full 12-cell closed-loop eval (vmin=1.5)
   Task 2: B2048-WSD cosine cooldown (5e-4 -> 1e-5, 75 ep)  + full 12-cell closed-loop eval (vmin=1.5)
-  Task 3: S10-G-Deep4x256 (4 blocks, 256d, ~8M, full S10-G B2048 training, 529 ep) + full 12-cell closed-loop eval (vmin=1.5)
+  Task 3: Deep4x256 B4096 from scratch (1058 ep) + WSD (150 ep) + 12 cells on WSD final EMA.
+  Legacy deep4x256_full is available only by explicit request.
 """
 import argparse
 import copy
@@ -158,7 +159,10 @@ def wait_for_previous_queue():
     time.sleep(15)
 
 
-DEFAULT_TASKS = "b4096_wsd,b2048_wsd,deep4x256_full"
+DEEP_WSD = "deep4x256_b4096_wsd"
+DEFAULT_TASKS = f"b4096_wsd,b2048_wsd,{DEEP_WSD}"
+LEGACY_DEEP = "deep4x256_full"
+DEEP_MODEL = dict(hidden_dim=256, num_heads=8, num_blocks=4, temporal_attention=True)
 
 
 def selected_tasks(value):
@@ -193,7 +197,7 @@ def prepare_task_specs(num_gpus):
         "microbatch_size": b2_mb,
         "validate_every": 3,
     })
-    # Task 3: S10-G-Deep (4 blocks, 256d, ~8M, full S10-G B2048 training, 529 ep, vanilla DSM)
+    # Keep the original name and output path for explicit legacy resumes.
     specs.append({
         "name": "deep4x256_full",
         "title": "S10-G-Deep4x256 (B2048, full 529ep, DP warmup)",
@@ -205,7 +209,62 @@ def prepare_task_specs(num_gpus):
         "microbatch_size": 256,
         "validate_every": 1,
     })
+    # A single relay task owns both stages. Only the cooldown enters closed loop.
+    runs = TRAIN_OUT_ROOT / "S10_G_deep4x256_b4096_20261212/runs"
+    main = dict(
+        name="deep4x256_b4096", title="Deep4x256 B4096 (1058 ep)",
+        src_score=B2048_SRC, run_root=runs / "S10-G-deep4x256-b4096",
+        mode="deep", expected_epoch=1058, batch_size=4096,
+        microbatch_size=256, validate_every=2,
+    )
+    specs.append(dict(
+        name=DEEP_WSD, title="Deep4x256 B4096-WSD (150 ep)",
+        src_score=main["run_root"] / "score", run_root=runs / "S10-G-deep4x256-b4096-wsd",
+        mode="wsd", expected_epoch=150, batch_size=4096,
+        microbatch_size=256, validate_every=5, main_stage=main,
+    ))
     return specs
+
+
+def validate_selection(selected, num_gpus):
+    allowed = set(DEFAULT_TASKS.split(",")) | {LEGACY_DEEP}
+    if not selected or not selected <= allowed:
+        raise ValueError(f"Unknown or empty tasks: {sorted(selected - allowed)}")
+    if {DEEP_WSD, LEGACY_DEEP} <= selected:
+        raise ValueError("Select only one version of Deep Task 3")
+    if {DEEP_WSD, LEGACY_DEEP} & selected and num_gpus != 8:
+        raise ValueError("Deep Task 3 requires exactly 8 GPUs")
+
+
+def stage_config(spec, source):
+    """Plan a stage without requiring its predecessor's checkpoint during preflight."""
+    cfg = copy.deepcopy(source)
+    run_root = Path(spec["run_root"]).resolve()
+    cfg["paths"]["run_dir"] = str(run_root)
+    cfg["output"] = str(run_root)
+    tr = cfg["training"]
+    if spec["mode"] == "wsd":
+        tr.update(
+            batch_size=spec["batch_size"], microbatch_size=spec["microbatch_size"],
+            max_epochs=spec["expected_epoch"], minimum_epochs=spec["expected_epoch"],
+            minimum_updates=0, early_stopping=False, validate_every_epochs=spec["validate_every"],
+            learning_rate=5e-4, min_learning_rate=1e-5, ema_decay=0.999, ema_warmup=False,
+            warmup_epochs=0, lr_schedule="cosine_decay",
+            init_from_checkpoint=str((spec["src_score"] / "last.pt").resolve()),
+            seed=int(tr.get("seed", 20260924)) + 1000,
+        )
+        tr.pop("lr_reference_updates_per_epoch", None)
+    elif spec["mode"] == "deep":
+        if tr.get("init_from_checkpoint"):
+            raise ValueError("Expected a from-scratch S10-G reference config")
+        cfg["model"].update(DEEP_MODEL)
+        if spec["batch_size"] == 4096:
+            from scripts.prepare_nuplan_batch4096 import CHANGES
+            tr.update(CHANGES)
+            tr["microbatch_size"] = spec["microbatch_size"]
+    else:
+        raise ValueError(f"Unknown mode: {spec['mode']}")
+    return cfg
 
 
 def build_train_config(spec):
@@ -213,44 +272,10 @@ def build_train_config(spec):
     cfg_path = src_score / "config.json"
     if not cfg_path.is_file():
         raise FileNotFoundError(f"Source config missing: {cfg_path}")
-    cfg = copy.deepcopy(read_json(cfg_path))
+    if spec["mode"] == "wsd" and not (src_score / "last.pt").is_file():
+        raise FileNotFoundError(f"Source last.pt missing for WSD: {src_score}")
+    cfg = stage_config(spec, read_json(cfg_path))
     run_root = Path(spec["run_root"]).resolve()
-    run_root.mkdir(parents=True, exist_ok=True)
-    cfg["paths"]["run_dir"] = str(run_root)
-    cfg["output"] = str(run_root)
-
-    tr = cfg["training"]
-    if spec["mode"] == "wsd":
-        tr["batch_size"] = int(spec["batch_size"])
-        tr["microbatch_size"] = int(spec["microbatch_size"])
-        tr["max_epochs"] = int(spec["expected_epoch"])
-        tr["minimum_epochs"] = int(spec["expected_epoch"])
-        tr["minimum_updates"] = 0
-        tr["early_stopping"] = False
-        tr["validate_every_epochs"] = int(spec["validate_every"])
-        tr["learning_rate"] = 5e-4
-        tr["min_learning_rate"] = 1e-5
-        tr["ema_decay"] = 0.999
-        tr["ema_warmup"] = False
-        tr.pop("lr_reference_updates_per_epoch", None)
-        last_pt = src_score / "last.pt"
-        if not last_pt.is_file():
-            raise FileNotFoundError(f"Source last.pt missing for WSD: {last_pt}")
-        tr["warmup_epochs"] = 0
-        tr["lr_schedule"] = "cosine_decay"
-        tr["init_from_checkpoint"] = str(last_pt.resolve())
-        tr["seed"] = int(tr.get("seed", 20260924)) + 1000
-    elif spec["mode"] == "deep":
-        # Keep the archived B2048 training protocol, including seeds and update floor.
-        if tr.get("init_from_checkpoint"):
-            raise ValueError("Expected a from-scratch S10-G reference config")
-        cfg["model"]["hidden_dim"] = 256
-        cfg["model"]["num_heads"] = 8
-        cfg["model"]["num_blocks"] = 4
-        cfg["model"]["temporal_attention"] = True
-    else:
-        raise ValueError(f"Unknown mode: {spec['mode']}")
-
     out_cfg = run_root / "train_config.json"
     if out_cfg.is_file():
         if read_json(out_cfg) != cfg:
@@ -260,7 +285,30 @@ def build_train_config(spec):
     return out_cfg
 
 
-def export_final_ema(score_dir):
+def check_deep_config(spec, cfg):
+    """Check stage identity and batch geometry both before launch and at export."""
+    tr = cfg["training"]
+    wsd = spec["mode"] == "wsd"
+    source = str((spec["src_score"] / "last.pt").resolve()) if wsd else None
+    if (Path(cfg["output"]).resolve() != spec["run_root"].resolve()
+            or any(cfg["model"].get(k) != v for k, v in DEEP_MODEL.items())
+            or tr.get("sigma") != 0.1
+            or tr.get("batch_size") != 4096 or tr.get("microbatch_size") != 256
+            or tr.get("lr_schedule") != ("cosine_decay" if wsd else "constant_after_warmup")
+            or tr.get("init_from_checkpoint") != source):
+        raise ValueError(f"Wrong Deep B4096 configuration for {spec['name']}")
+
+
+def check_deep_checkpoint(spec, state, saved_config):
+    """Reject shallow E150 exports and runs from a different experiment or stage."""
+    check_deep_config(spec, saved_config)
+    if (state["config"] != saved_config or state.get("sigma_score") != 0.1
+            or state.get("epoch") != spec["expected_epoch"]
+            or state.get("step") != spec["expected_epoch"] * 231):
+        raise ValueError(f"Wrong Deep B4096 checkpoint for {spec['name']}")
+
+
+def export_final_ema(score_dir, spec=None):
     final_ema = score_dir / "final_ema.pt"
     import torch
     from score_function.utils.config import METHOD
@@ -269,6 +317,12 @@ def export_final_ema(score_dir):
     ckpt = load_tensor(score_dir / "last.pt")
     if not ckpt.get("finished"):
         raise RuntimeError(f"Training not finished in {score_dir / 'last.pt'}")
+    if spec and spec["batch_size"] == 4096 and (spec["mode"] == "deep" or spec.get("main_stage")):
+        check_deep_checkpoint(spec, ckpt, read_json(score_dir / "config.json"))
+        info = read_json(score_dir / "model_info.json")
+        if (info["world_size"], info["microbatch_per_rank"], info["gradient_accumulation"],
+                info["updates_per_epoch"]) != (8, 256, 2, 231):
+            raise ValueError(f"Wrong Deep training batch/budget in {score_dir}")
     history = ckpt.get("history") or []
     val_dsm = history[-1].get("val_dsm_ema") if history else None
     provenance = read_json(score_dir / "provenance.json")
@@ -326,7 +380,7 @@ def run_training(spec, gpu_str, lock):
     status_file = score_dir / "status.json"
     if status_file.is_file() and read_json(status_file).get("state") == "complete":
         print(f"[TRAIN] Already complete: {spec['name']} ({score_dir})", flush=True)
-        return score_dir / "config.json", export_final_ema(score_dir)
+        return score_dir / "config.json", export_final_ema(score_dir, spec)
 
     resume = (score_dir / "last.pt").is_file()
     py = str(ROOT / "envs/diffusion_planner/bin/python")
@@ -348,7 +402,7 @@ def run_training(spec, gpu_str, lock):
     rc = run_child(cmd, str(REPO), env, lock)
     if rc:
         raise subprocess.CalledProcessError(rc, cmd)
-    return score_dir / "config.json", export_final_ema(score_dir)
+    return score_dir / "config.json", export_final_ema(score_dir, spec)
 
 
 def eval_runtime(key, ids, score_cfg, score_ckpt):
@@ -399,6 +453,8 @@ def eval_worker(task_name, key, score_cfg_str, score_ckpt_str, attempt_str, work
     row = read_json(OUT / "inputs.json")[key]
     state = load_cpu(score_ckpt)
     task = next(s for s in prepare_task_specs(workers) if s["name"] == task_name)
+    if task_name == DEEP_WSD:
+        check_deep_checkpoint(task, state, read_json(score_cfg))
     expected_epoch = task["expected_epoch"]
     expected_steps = expected_epoch * (231 if task["batch_size"] == 4096 else 462)
     if (state.get("epoch") != expected_epoch or state.get("step") != expected_steps
@@ -577,12 +633,21 @@ def write_summary():
         "",
         "## 1. 训练验证曲线（`val_dsm_ema`，对照基线：旧 B2048 = `0.007152`，旧 B4096 = `0.007161`）",
         "",
-        "| 任务 | 状态 | Initial EMA | Best EMA (epoch) | Final EMA (epoch) |",
+        "| 任务 | 状态 | Initial EMA | Best EMA (epoch) | Latest EMA (epoch) |",
         "|---|---|---:|---|---|",
     ]
-    for s in specs:
+    stages = []
+    for task in specs:
+        if "main_stage" in task:
+            stages.append(task["main_stage"])
+        stages.append(task)
+    for s in stages:
         sdir = Path(s["run_root"]) / "score"
         st = read_json(sdir / "status.json") if (sdir / "status.json").is_file() else {}
+        stopped = sdir.parent / "backup_1212/stopped.json"
+        if s["name"] == LEGACY_DEEP and stopped.is_file() and st.get("state") != "complete":
+            if not st or stopped.stat().st_mtime_ns >= (sdir / "status.json").stat().st_mtime_ns:
+                st["state"] = f"paused (step {read_json(stopped)['step']})"
         init_v = read_json(sdir / "initial_validation.json") if (sdir / "initial_validation.json").is_file() else {}
         hist = read_json(sdir / "history.json") if (sdir / "history.json").is_file() else []
         init_ema = f"{init_v['ema']:.6f}" if "ema" in init_v else "—"
@@ -600,8 +665,8 @@ def write_summary():
         "",
         "## 2. 全 12 格闭环对照（均使用统一 `K=20, γ=0.1, vmin=1.5, mode=all`）",
         "",
-        "| 格 | K0 | 旧 S10-G (v0) | B4096 (v1.5) | **B4096-WSD** | **B2048-WSD** | **Deep4x256 full (529 ep)** |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "| 格 | K0 | 旧 S10-G (v0) | B4096 (v1.5) | **B4096-WSD** | **B2048-WSD** | **Deep B2048 (529 ep)** | **Deep B4096-WSD (1058+150 ep)** |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ])
     task_scores = {s["name"]: {} for s in specs}
     for s in specs:
@@ -650,6 +715,16 @@ def write_summary():
     print(f"[SUMMARY] Updated {OUT / 'SUMMARY.md'}", flush=True)
 
 
+def run_task(spec, gpus, ids, lock):
+    if "main_stage" in spec:
+        run_training(spec["main_stage"], gpus, lock)
+        write_summary()
+    score_cfg, score_ckpt = run_training(spec, gpus, lock)
+    write_summary()
+    run_eval_cells(spec, score_cfg, score_ckpt, ids, lock)
+    write_summary()
+
+
 def main():
     if len(sys.argv) == 8 and sys.argv[1] == "_eval_worker":
         eval_worker(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], int(sys.argv[7]))
@@ -676,12 +751,8 @@ def main():
 
         signal.signal(signal.SIGTERM, stopped)
         selected = selected_tasks(args.tasks)
-        if "deep4x256_full" in selected and len(ids) != 8:
-            parser.error("The full DP-aligned Task 3 requires 8 GPUs (8 x 256 x 1)")
+        validate_selection(selected, len(ids))
         available = prepare_task_specs(len(ids))
-        unknown = selected - {s["name"] for s in available}
-        if unknown:
-            parser.error(f"Unknown tasks: {sorted(unknown)}")
         load_inputs()
         if not args.no_wait:
             wait_for_previous_queue()
@@ -692,10 +763,7 @@ def main():
         for spec in specs:
             print(f"\n================ TASK: {spec['name']} ({spec['title']}) ================", flush=True)
             try:
-                score_cfg, score_ckpt = run_training(spec, args.gpus, lock)
-                write_summary()
-                run_eval_cells(spec, score_cfg, score_ckpt, ids, lock)
-                write_summary()
+                run_task(spec, args.gpus, ids, lock)
             except Exception as exc:
                 failed.append(spec["name"])
                 print(f"[ERROR] Task {spec['name']} failed: {exc}", flush=True)
