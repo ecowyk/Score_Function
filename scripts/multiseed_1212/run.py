@@ -175,7 +175,7 @@ def run_queue(ids, lock, check):
         status("checked" if remaining else "complete", pairs=count, pending_runs=remaining)
         return
     busy = gpu_busy([int(i) for i in ids])
-    if busy:
+    if busy and os.environ.get("MULTISEED_ALLOW_BUSY") != "1":
         raise RuntimeError(f"Selected local GPUs are busy. No jobs stopped: {busy}")
     if not saved.exists():
         relay.atomic_json(saved, plan)

@@ -1,5 +1,6 @@
 """Simulate scheduling and recovery, with no GPU, server access, or nuPlan scores."""
 import csv
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,10 @@ from scripts.multiseed_1212 import run
 
 class MultiSeedQueueTests(unittest.TestCase):
     def setUp(self):
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("MULTISEED_ALLOW_BUSY", None)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name).resolve()
@@ -92,9 +97,26 @@ class MultiSeedQueueTests(unittest.TestCase):
         self.assertEqual(self.launched, [expected])
         self.assertEqual(len(self.rows()), 60)
 
-    def test_busy_node_never_launches(self):
+    def test_busy_node_requires_explicit_opt_in(self):
         with patch.object(run, "gpu_busy", return_value=[{"pid": 42}]):
             with self.assertRaisesRegex(RuntimeError, "busy"):
+                run.run_queue(["0", "1"], None, False)
+            with patch.dict(os.environ, MULTISEED_ALLOW_BUSY="0"), self.assertRaisesRegex(RuntimeError, "busy"):
+                run.run_queue(["0", "1"], None, False)
+        self.assertFalse(self.launched)
+
+    @patch.dict(os.environ, MULTISEED_ALLOW_BUSY="1")
+    def test_shared_launch_checks_devices_and_runs_missing_arms(self):
+        with patch.object(run, "gpu_busy", return_value=[{"pid": 42}]) as inspect:
+            run.run_queue(["0", "1"], None, False)
+            inspect.assert_called_once_with([0, 1])
+        self.assertEqual(len(self.launched), 88)
+        self.assertEqual(len(self.rows()), 60)
+
+    @patch.dict(os.environ, MULTISEED_ALLOW_BUSY="1")
+    def test_shared_launch_still_rejects_unavailable_device(self):
+        with patch.object(run, "gpu_busy", side_effect=RuntimeError("unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "unavailable"):
                 run.run_queue(["0", "1"], None, False)
         self.assertFalse(self.launched)
 
