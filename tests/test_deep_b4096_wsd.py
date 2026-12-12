@@ -10,6 +10,7 @@ from test_training_pipeline import fixture
 
 from score_function.train import train
 from score_function.utils.config import load_config
+from score_function.utils.dataset import EpochBatchSampler
 from score_function.utils.train_utils import load_tensor
 from score_function.utils.training_budget import learning_rate_at_step, training_budget
 from scripts.friday_relay_1211 import preflight, relay
@@ -71,7 +72,7 @@ class DeepRelayTests(unittest.TestCase):
         self.assertEqual(main["model"], wsd["model"])
         for cfg, spec, epochs, steps in ((main, self.main, 1058, 244398), (wsd, self.task, 150, 34650)):
             tr = cfg["training"]
-            self.assertEqual((tr["sigma"], tr["batch_size"], tr["microbatch_size"]), (0.1, 4096, 256))
+            self.assertEqual((tr["sigma"], tr["batch_size"], tr["microbatch_size"]), (0.1, 4096, 512))
             budget = training_budget(tr, 947912)
             self.assertEqual((budget["planned_epochs"], budget["planned_optimizer_updates"]), (epochs, steps))
             state = dict(config=cfg, epoch=epochs, step=steps, sigma_score=0.1)
@@ -89,6 +90,25 @@ class DeepRelayTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 relay.check_deep_checkpoint(self.task, dict(state, config=wrong), wrong)
         self.assertEqual(relay.read_json(relay.B2048_SRC / "config.json"), self.cfg)
+
+    def test_both_stages_match_original_b4096_one_microbatch_per_rank(self):
+        cfg = self.cfg
+        for spec in (self.main, self.task):
+            cfg = relay.stage_config(spec, cfg)
+            tr = cfg["training"]
+            self.assertEqual(tr["microbatch_size"], self.specs["b4096_wsd"]["microbatch_size"])
+            shards = []
+            for rank in range(8):
+                sampler = EpochBatchSampler(4096, tr["batch_size"], tr["microbatch_size"], rank, 8)
+                self.assertEqual(len(sampler), 1)
+                batch, = sampler
+                self.assertEqual(len(batch), 512)
+                shards.extend(batch)
+            self.assertEqual(sorted(shards), list(range(4096)))
+            wrong = copy.deepcopy(cfg)
+            wrong["training"]["microbatch_size"] = 256
+            with self.assertRaises(ValueError):
+                relay.check_deep_config(spec, wrong)
 
     def test_only_wsd_is_evaluated_and_main_failure_blocks_transition(self):
         ids = list("01234567")

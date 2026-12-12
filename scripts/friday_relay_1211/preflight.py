@@ -103,7 +103,7 @@ def check_deep_chain(task):
             if tr["early_stopping"] or tr["validate_every_epochs"] != spec["validate_every"]:
                 raise ValueError("Unexpected stopping or validation schedule")
             relay.check_deep_config(spec, cfg)
-            print(f"[OK] {spec['name']}: 8 x 256 x 2, {epochs} epochs, {updates} updates")
+            print(f"[OK] {spec['name']}: 8 x 512 x 1, {epochs} epochs, {updates} updates")
 
 
 def check_server_assets(tasks, num_gpus):

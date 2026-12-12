@@ -215,13 +215,13 @@ def prepare_task_specs(num_gpus):
         name="deep4x256_b4096", title="Deep4x256 B4096 (1058 ep)",
         src_score=B2048_SRC, run_root=runs / "S10-G-deep4x256-b4096",
         mode="deep", expected_epoch=1058, batch_size=4096,
-        microbatch_size=256, validate_every=2,
+        microbatch_size=512, validate_every=2,
     )
     specs.append(dict(
         name=DEEP_WSD, title="Deep4x256 B4096-WSD (150 ep)",
         src_score=main["run_root"] / "score", run_root=runs / "S10-G-deep4x256-b4096-wsd",
         mode="wsd", expected_epoch=150, batch_size=4096,
-        microbatch_size=256, validate_every=5, main_stage=main,
+        microbatch_size=512, validate_every=5, main_stage=main,
     ))
     return specs
 
@@ -261,7 +261,6 @@ def stage_config(spec, source):
         if spec["batch_size"] == 4096:
             from scripts.prepare_nuplan_batch4096 import CHANGES
             tr.update(CHANGES)
-            tr["microbatch_size"] = spec["microbatch_size"]
     else:
         raise ValueError(f"Unknown mode: {spec['mode']}")
     return cfg
@@ -293,7 +292,7 @@ def check_deep_config(spec, cfg):
     if (Path(cfg["output"]).resolve() != spec["run_root"].resolve()
             or any(cfg["model"].get(k) != v for k, v in DEEP_MODEL.items())
             or tr.get("sigma") != 0.1
-            or tr.get("batch_size") != 4096 or tr.get("microbatch_size") != 256
+            or tr.get("batch_size") != 4096 or tr.get("microbatch_size") != 512
             or tr.get("lr_schedule") != ("cosine_decay" if wsd else "constant_after_warmup")
             or tr.get("init_from_checkpoint") != source):
         raise ValueError(f"Wrong Deep B4096 configuration for {spec['name']}")
@@ -321,7 +320,7 @@ def export_final_ema(score_dir, spec=None):
         check_deep_checkpoint(spec, ckpt, read_json(score_dir / "config.json"))
         info = read_json(score_dir / "model_info.json")
         if (info["world_size"], info["microbatch_per_rank"], info["gradient_accumulation"],
-                info["updates_per_epoch"]) != (8, 256, 2, 231):
+                info["updates_per_epoch"]) != (8, 512, 1, 231):
             raise ValueError(f"Wrong Deep training batch/budget in {score_dir}")
     history = ckpt.get("history") or []
     val_dsm = history[-1].get("val_dsm_ema") if history else None
