@@ -1,5 +1,6 @@
 # Score Function (ICML 2027) 最新实验进度与根因复盘（2026-12-10 晚）
 
+> **最新同步请优先阅读**：[`docs/progress_update_20261212.md`](progress_update_20261212.md)（已更新至 **2026-12-12**：含离线 `K` 前缀排除 `K=15`、`B4096 v0` 已完 9/12 完整对比含 `Flow hard_NR +3.66 / DP hard_NR +2.22 / DP val14 NR 90.11`、周末 3 任务自动接力在跑状态及周日验收计划）。  
 > **用途**：接续 `docs/handoff_progress_and_plan_20261209.md`，同步 **2026-12-10 全天最新实测、诊断、证伪与当前通宵实验**，便于 GPT / 协作者直接审视现状并共同决策下一步破局方案。  
 > **GitHub 仓库与分支**：`ecowyk/Score_Function`，分支 `codex/speed-gate-mdi-1208`。  
 > **不可违背的论文红线**：
