@@ -10,6 +10,7 @@ on:
       - '.github/workflows/flowdrive-dsm4s.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
   cpu:
     runs-on: ubuntu-24.04
@@ -52,16 +53,28 @@ jobs:
             find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
           )
       - uses: actions/upload-artifact@v4
+        id: bundle
         with:
           name: FlowDrive_DSM4s_K20
           path: dist/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/download-artifact@v4
-        with:
-          name: FlowDrive_DSM4s_K20
-          path: verified/
+      - name: Fetch and authenticate the published ZIP by immutable artifact ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_ID: ${{ steps.bundle.outputs.artifact-id }}
+          DIGEST: ${{ steps.bundle.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          for delay in 2 5 10 20; do
+            sleep "$delay"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BUNDLE_ID/zip" > bundle.zip; then
+              break
+            fi
+          done
+          echo "${DIGEST#sha256:}  bundle.zip" | sha256sum --check
+          python3 -m zipfile -e bundle.zip verified/
       - name: Verify the downloaded offline bundle
         run: |
           set -euo pipefail
