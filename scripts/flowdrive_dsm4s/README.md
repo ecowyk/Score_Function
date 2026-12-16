@@ -10,7 +10,7 @@
 
 ```bash
 cd /home/data/wyk
-tar -xzf FlowDrive_DSM4s_K20.tar.gz
+python3 -m zipfile -e FlowDrive_DSM4s_K20.zip .
 cd FlowDrive_DSM4s_K20
 bash scripts/flowdrive_dsm4s/run.sh
 ```

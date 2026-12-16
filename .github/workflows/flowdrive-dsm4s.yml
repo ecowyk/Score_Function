@@ -51,10 +51,23 @@ jobs:
             PYTHONPATH=scripts/flowdrive_k0 python -B -c 'from pathlib import Path; from fd_checkpoint import ensure_checkpoint; print(ensure_checkpoint(Path("checkpoints/flow_drive_model.pth")))'
             find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
           )
-          tar -czf FlowDrive_DSM4s_K20.tar.gz -C dist FlowDrive_DSM4s_K20
       - uses: actions/upload-artifact@v4
         with:
           name: FlowDrive_DSM4s_K20
-          path: FlowDrive_DSM4s_K20.tar.gz
+          path: dist/
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
+      - uses: actions/download-artifact@v4
+        with:
+          name: FlowDrive_DSM4s_K20
+          path: verified/
+      - name: Verify the downloaded offline bundle
+        run: |
+          set -euo pipefail
+          cd verified/FlowDrive_DSM4s_K20
+          test "$(cat GIT_COMMIT)" = "$GITHUB_SHA"
+          sha256sum --check SHA256SUMS
+          bash scripts/flowdrive_dsm4s/run.sh --status
+          PYTHONPATH=scripts/flowdrive_k0 python -B -c 'from pathlib import Path; from fd_checkpoint import ensure_checkpoint; print(ensure_checkpoint(Path("checkpoints/flow_drive_model.pth"), download=False))'
+          python -B -m unittest discover -s scripts/flowdrive_matrix -p 'test_k20.py' -v
