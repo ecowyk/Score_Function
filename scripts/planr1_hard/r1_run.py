@@ -254,7 +254,7 @@ def run_queue(a, entry, db, parent, signature, filt, resources):
                             "Invalid stage path")
                     print("Rechecking", label, out)
                 else:
-                    out = root / (label + "_" + uuid4().hex[:8])
+                    out = root / (label + "_" + CHALLENGE + "_" + uuid4().hex[:8])
                     state.update(current=out.name)
                     write(statefile, state)
                     print("Launching", label, "| n =", len(tokens), "|", out / "console.log")

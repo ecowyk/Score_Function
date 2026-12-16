@@ -42,6 +42,13 @@ class QueueTest(unittest.TestCase):
         run.write(out / "protocol.json", meta)
         if self.interrupt and k and not smoke:
             raise RuntimeError("simulated failure")
+        # nuPlan filters the *input* parquet paths by challenge before writing
+        # any aggregate. An unqualified stage can exit 0 with an empty folder.
+        metric = out / "metrics" / "ego_progress.parquet"
+        metric.parent.mkdir()
+        metric.touch()
+        if not any(run.CHALLENGE in str(p) for p in metric.parent.rglob("*.parquet")):
+            return
         aggregated = out / "aggregator_metric" / (run.CHALLENGE + "_metrics.parquet")
         aggregated.parent.mkdir()
         aggregated.touch()
@@ -63,6 +70,15 @@ class QueueTest(unittest.TestCase):
     def queue(self):
         run.run_queue(self.args, None, None, self.base, self.signature,
                       {"scenario_tokens": self.tokens}, {})
+
+    def test_metric_discovery_for_every_stage(self):
+        self.queue()
+        root = run.locate(self.base, "latest")
+        done = run.read(root / "state.json")["done"]
+        self.assertEqual(set(done), {"smoke_K0", "smoke_K20", "hard_NR_K0", "hard_NR_K20"})
+        for record in done.values():
+            self.assertIn("closed_loop_nonreactive_agents", record["path"])
+            self.assertEqual((root / record["path"]).parent, root)
 
     def test_interrupted_k20_then_resume(self):
         self.interrupt = True
