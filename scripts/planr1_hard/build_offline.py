@@ -80,7 +80,7 @@ def main():
         '~~~bash\ncd /home/data/wyk/PlanR1_Hard_NR\nsha256sum -c SHA256SUMS\n'
         'bash scripts/planr1_hard/run.sh --offline\n~~~\n\n'
         '参数及输出见 scripts/planr1_hard/README.md。\n', encoding='utf-8')
-    (OUT / 'GIT_COMMIT').write_text('1d91b4555a40c0a5f8ac5afa976c15c2725ac210\n')
+    (OUT / 'GIT_COMMIT').write_text('5d9ebb35d16d1e7d09e7b5f9d186672ea53fa6dc\n')
     metadata = json.load(urllib.request.urlopen('https://pypi.org/pypi/torch-geometric/2.3.1/json', timeout=25))
     src, = [x for x in metadata['urls'] if x['filename'] == PYG and x['packagetype'] == 'sdist']
     assert src['url'] == PYG_URL
