@@ -1,0 +1,16 @@
+name: nuPlan WSD six cells
+on:
+  push:
+    branches: [codex/nuplan-wsd-six-1216]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Inspect tracked adapters and reproducibility tools
+        run: |
+          git ls-files | grep -Ei '(^[^/]+$|^scripts/[^/]+$|^docs/|urban|pluto|plantf|pdm|gameformer|wsd|planr1|vmin|launch_gate|b4096)' | grep -vE 'vendor/.*/|chainflow|navsim'
