@@ -26,7 +26,7 @@ jobs:
       - name: Test scoring and adapters
         run: |
           python -B -m unittest discover -s scripts/eval1216 -v
-          python -B -m unittest discover -s scripts/planr1_hard -v
+          (cd scripts/planr1_hard && python -B -m unittest -v test_*.py)
           python -B -m unittest discover -s scripts/flowdrive_matrix -v
       - name: Assemble offline suite and verify pinned GameFormer model
         run: |
