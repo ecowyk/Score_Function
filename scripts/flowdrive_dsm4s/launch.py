@@ -310,7 +310,7 @@ def execute(args, out, ref):
                 score = train_stage(cfg, args.gpus, lock, args.resume)
                 path = final_ema(score, cfg, identity["cache_sha256"])
             update("complete", WSD, ema=str(path), sha256=file_hash(path))
-            print("Both stages complete. FlowDrive evaluation is a separate command.")
+            print("Training complete. WSD final EMA verified.")
         except BaseException as exc:
             update("failed", stage, error=repr(exc))
             raise
@@ -344,7 +344,7 @@ def main():
     if not a.resume and not a.check_only and out.exists():
         p.error(f"Output already exists. Use --resume for this experiment: {out}")
     print(f"Training host {socket.gethostname()} | GPUs {a.gpus} | experiment {out}")
-    print("40 x 0.1 s | 8 x 512 | 244398 base + 34650 cosine | no automatic evaluation")
+    print("40 x 0.1 s | 8 x 512 | 244398 base + 34650 cosine")
     execute(a, out, ref)
 
 

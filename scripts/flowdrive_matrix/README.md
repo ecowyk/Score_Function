@@ -1,5 +1,7 @@
 # FlowDrive 六组 K0 / K20 闭环实验
 
+如需在 4 秒 DSM 训练后自动评测两轮 K20，使用 [训练及评测统一入口](../flowdrive_dsm4s/README.md)。下文的独立矩阵入口会运行部分 K0。
+
 适用于已复现 FlowDrive K0 的服务器。独立目录使用相同 K0 源码和已有权重，保留旧结果。离线包从已有的 `/home/data/wyk/FlowDrive_K0/checkpoints/flow_drive_model.pth` 读取权重，不尝试下载。
 
 ## 运行

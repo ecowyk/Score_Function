@@ -116,15 +116,25 @@ def _check_result(result, planner):
 
 def paired(k0: dict, k20: dict, csv_path: Path) -> dict:
     """Write one CSV row per matched log/token. All deltas are K20 minus K0 in points."""
-    keys = _check_result(k0, PLANNERS[0])
-    _require(keys == _check_result(k20, PLANNERS[1]) and k0["mode"] == k20["mode"],
-             "K0 and K20 must have identical modes and log/token pairs")
-    summary = dict(k0=k0["score"], k20=k20["score"], delta=k20["score"] - k0["score"],
+    return _paired(k0, k20, csv_path, PLANNERS[0], "k0", "k20")
+
+
+def paired_gates(ungated, gated, csv_path):
+    """The paired contrast is always gated minus ungated, both native K20."""
+    return _paired(ungated, gated, csv_path, PLANNERS[1], "ungated", "gated")
+
+
+def _paired(left, right, csv_path, left_planner, a_name, b_name):
+    keys = _check_result(left, left_planner)
+    _require(keys == _check_result(right, PLANNERS[1]) and left["mode"] == right["mode"],
+             "Both runs must have identical modes and log/token pairs")
+    summary = {a_name: left["score"], b_name: right["score"]}
+    summary.update(delta=right["score"] - left["score"],
                    improved=0, worse=0, tied=0, new_zero=0, rescued_zero=0,
-                   delta_submetrics={k: k20["submetrics"][k] - k0["submetrics"][k] for k in METRICS})
-    header = ["log_name", "scenario_token", "k0", "k20", "delta"]
+                   delta_submetrics={k: right["submetrics"][k] - left["submetrics"][k] for k in METRICS})
+    header = ["log_name", "scenario_token", a_name, b_name, "delta"]
     for k in METRICS:
-        header.extend([f"{k}_k0", f"{k}_k20", f"{k}_delta"])
+        header.extend([f"{k}_{a_name}", f"{k}_{b_name}", f"{k}_delta"])
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     temp = None
     try:
@@ -134,7 +144,7 @@ def paired(k0: dict, k20: dict, csv_path: Path) -> dict:
             writer = csv.writer(dest)
             writer.writerow(header)
             for log, token in keys:
-                a, b = k0["details"][token], k20["details"][token]
+                a, b = left["details"][token], right["details"][token]
                 x, y = a["score"], b["score"]
                 delta = y - x
                 summary["improved" if delta > EPS else "worse" if delta < -EPS else "tied"] += 1

@@ -55,12 +55,17 @@ class JobTests(unittest.TestCase):
                         upstream=jobs.raw.REVISION, sampler_seed="520 + iteration", tokens=[self.b, self.a])
         self.save("protocol.json", meta)
         self.save("result.json", dict(self.report, checkpoint_sha256=self.assets["checkpoint_sha256"]))
-        for token, gated in ((self.a, True), (self.b, False)):
+        for token, speed in ((self.a, 0.0), (self.b, 1.5)):
             row = dict(token=token, seed=520, steps=8, poses=40, states=41, post_mode=0,
                        checkpoint_blob=jobs.raw.BLOB, xy_yaw_sha256="a" * 64)
             if k:
+                if self.assets.get("native_4s"):
+                    row["score_grid"] = "native40"
+                if "min_speed_mps" in self.assets:
+                    row["min_speed_mps"] = self.assets["min_speed_mps"]
+                gated = speed < self.assets.get("min_speed_mps", 1.5)
                 row.update(score_conv=jobs.METHOD["score_conv"], score_hashes=self.assets["hashes"], score_steps=0 if gated else 20,
-                           gated=gated, speed_mps=1.0 if gated else 1.5, frames=3,
+                           gated=gated, speed_mps=speed, frames=3,
                            skipped=int(gated), final_sha256=("a" if gated else "b") * 64)
             self.save(f"audit/{token}.json", row)
 
@@ -122,6 +127,39 @@ class JobTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no active"):
             self.validate()
 
+    def test_gate_choice_is_verified_in_config_protocol_and_audit(self):
+        for threshold in (1.5, 0.0):
+            self.assets.update(native_4s=True, min_speed_mps=threshold)
+            self.fixture(20)
+            result, _ = self.validate()
+            self.assertEqual(result["skipped"], int(threshold > 0))
+            planner = self.job["planner"]["flow_drive"]
+            method = jobs.read(self.run / "protocol.json")["refinement"]
+            self.assertEqual(planner["min_speed_mps"], threshold)
+            self.assertEqual(method, dict(jobs.METHOD, score_grid="native40", min_speed_mps=threshold))
+            wrong = 1.5 - threshold
+            self.reject("protocol.json", dict(refinement=dict(method, min_speed_mps=wrong)))
+            self.reject("launch/config.yaml", dict(planner={"flow_drive": dict(planner, min_speed_mps=wrong)}))
+            audit = f"audit/{self.a}.json"
+            self.reject(audit, dict(min_speed_mps=wrong), dict(min_speed_mps=None))
+            incomplete = jobs.read(self.run / audit)
+            incomplete.pop("min_speed_mps")
+            self.save(audit, incomplete)
+            with self.assertRaisesRegex(ValueError, "audited speed gate"):
+                self.validate()
+        self.assertEqual(jobs.METHOD["min_speed_mps"], 1.5)
+        for invalid in (False, -1.0, 0.5, "1.5"):
+            with self.assertRaisesRegex(ValueError, "Unsupported speed gate"):
+                jobs.score_method(dict(min_speed_mps=invalid))
+
+    def test_ungated_rejects_first_or_later_skips(self):
+        self.assets.update(native_4s=True, min_speed_mps=0.0)
+        self.fixture(20)
+        result, _ = self.validate()
+        self.assertEqual((result["frames"], result["skipped"], result["skip_rate"]), (6, 0, 0.0))
+        self.reject(f"audit/{self.a}.json", dict(skipped=1), dict(score_steps=0),
+                    dict(gated=True, score_steps=0, skipped=1, final_sha256="a"*64))
+
     def test_worker_limits(self):
         cases = [(8, 8, 160, 120, 60), (8, 4, 15, 15, 7), (1, 1, 32, 2, 1), (8, 2, 64, 32, 16)]
         for gpus, per_gpu, limit, threads, slots in cases:
@@ -131,6 +169,44 @@ class JobTests(unittest.TestCase):
         for invalid in [(0, 1, 8), (2, 3, 8), (2, 4, 1)]:
             with self.assertRaises(ValueError):
                 jobs.resources(*invalid)
+
+
+class SpeedRefinementTest(unittest.TestCase):
+    def test_stationary_proposal_runs_all_twenty_updates_only_without_gate(self):
+        try:
+            import torch
+        except ModuleNotFoundError:
+            self.skipTest("The CPU refinement test requires torch")
+        # Only external simulator/FlowDrive imports are stubbed. Use the real
+        # normalization, gate and MDI loop on CPU with a constant Score.
+        stubs = {
+            "nuplan.planning.simulation.trajectory.interpolated_trajectory":
+                SimpleNamespace(InterpolatedTrajectory=object),
+            "flow_drive.utils.train_utils": SimpleNamespace(set_seed=None),
+            "fd_planner": SimpleNamespace(FlowDriveRaw=object, outputs_to_trajectory=None),
+        }
+        with patch.dict(sys.modules, stubs), patch.object(sys, "path", [str(HERE.parents[1]), *sys.path]):
+            from fd_scored import refine
+
+        calls = []
+        def branch(x, scene, route):
+            calls.append(x)
+            score = torch.zeros_like(x)
+            score[..., 0] = 1
+            return score
+
+        normalizer = SimpleNamespace(mean=torch.zeros(1, 4), std=torch.ones(1, 4))
+        stationary = torch.zeros(1, 40, 3)
+        args = stationary, branch, normalizer, torch.zeros(1, 107, 192), torch.zeros(1, 192)
+        gated, trace = refine(*args, min_speed_mps=1.5, audit_speed=True)
+        self.assertIs(gated, stationary)
+        self.assertTrue(trace["speed_gated"])
+        self.assertEqual(len(calls), 0)
+        updated, trace = refine(*args, min_speed_mps=0.0, audit_speed=True)
+        self.assertEqual(trace["initial_planned_speed_mps"], [0.0])
+        self.assertFalse(trace["speed_gated"])
+        self.assertEqual((len(calls), trace["completed_steps"]), (20, 20))
+        torch.testing.assert_close(updated[..., 0], torch.full((1, 40), 0.02))
 
 
 if __name__ == "__main__":

@@ -108,7 +108,8 @@ class MatrixTest(unittest.TestCase):
                     repeat_xy_m=0, repeat_yaw_rad=0, restored=True, steps=20, fast_backend=["Cudnn"]))
         runner, agg = [], []
         common = dict(planner_name=meta["planner"], aggregator_type="weighted_average")
-        value = .76 if k20 else .75
+        threshold = job["planner"]["flow_drive"].get("min_speed_mps")
+        value = (.74 if threshold == 0 else .76) if k20 else .75
         for token in meta["tokens"]:
             row = dict(token=token, seed=520, steps=8, states=41, poses=40, post_mode=0,
                        checkpoint_blob=m.raw.BLOB, xy_yaw_sha256="d"*64)
@@ -117,6 +118,8 @@ class MatrixTest(unittest.TestCase):
                     row["score_grid"] = "native40"
                 row.update(score_conv=m.METHOD["score_conv"], score_hashes=meta["score_hashes"], score_steps=20, gated=False, frames=100,
                            skipped=20, speed_mps=2.1, final_sha256="e"*64)
+                if threshold is not None:
+                    row.update(min_speed_mps=threshold, skipped=20 if threshold else 0)
             m.write(out/"audit"/(token+".json"), row)
             runner.append(dict(planner_name=meta["planner"], scenario_name=token,
                                log_name="mylog", succeeded=True))

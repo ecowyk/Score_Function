@@ -98,13 +98,24 @@ def active_pids():
         fast = ("-" in argv[1:4] and any(x.endswith("/FlowDrive_K0") for x in argv[:5])
                 and not {"--plan", "--status"}.intersection(argv))
         sim = any(x.endswith("/run_simulation.py") for x in argv[:5]) and any(
-            re.search("/(flowdrive_k0|flowdrive_matrix(_native4s)?)/", x) and x.endswith("/launch") for x in argv)
+            re.search("/(flowdrive_k0|flowdrive_k20|flowdrive_matrix(_native4s)?)/", x) and x.endswith("/launch") for x in argv)
         if old or fast or sim:
             yield p.parent.name
 
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def checkpoint_for(a):
+    choices = [ROOT / "checkpoints/flow_drive_model.pth",
+               ROOT.parent / "FlowDrive_K0/checkpoints/flow_drive_model.pth",
+               a.root / "FlowDrive_K0/checkpoints/flow_drive_model.pth",
+               a.root / "checkpoints/flowdrive/flow_drive_model.pth"]
+    ckpt = a.checkpoint or next((p for p in choices if p.is_file()), choices[2])
+    ckpt = ckpt.resolve(strict=True)
+    ckpt_sha = raw.ensure_checkpoint(ckpt, download=False)
+    return ckpt, ckpt_sha
 
 
 def assets_for(a, test):
@@ -115,13 +126,7 @@ def assets_for(a, test):
     paths = [str(HERE), str(ROOT), str(dp)] + os.environ["PYTHONPATH"].split(os.pathsep)
     sys.path[:0] = paths
     os.environ["PYTHONPATH"] = os.pathsep.join(paths)
-    choices = [ROOT / "checkpoints/flow_drive_model.pth",
-               ROOT.parent / "FlowDrive_K0/checkpoints/flow_drive_model.pth",
-               a.root / "FlowDrive_K0/checkpoints/flow_drive_model.pth",
-               a.root / "checkpoints/flowdrive/flow_drive_model.pth"]
-    ckpt = a.checkpoint or next((p for p in choices if p.is_file()), choices[2])
-    ckpt = ckpt.resolve(strict=True)
-    ckpt_sha = raw.ensure_checkpoint(ckpt, download=False)
+    ckpt, ckpt_sha = checkpoint_for(a)
     versions = raw.preflight(ckpt, a.gpus, a.check_only)
     from fd_scored import preflight_score
     hashes = [sha(cfg), sha(weights)]
@@ -228,6 +233,32 @@ def run_process(entry, job, out, gpus, meta):
             print(stream.read().decode(errors="replace"))
         raise RuntimeError(f"nuPlan exit {p.returncode}. See {log}")
 
+
+def simulate(a, entry, database_path, root, state, key, full, k, out, assets, budget, smoke=False, suffix=""):
+    """Execute and validate a single nuPlan job for either matrix driver."""
+    cohort = shortened(full) if smoke else full
+    label = ("smoke " if smoke else "") + f"{key} K{k}{suffix}"
+    state.update(job=label, out=str(out))
+    write(root / "state.json", state)
+    print(f"START {label} | {len(cohort['pairs'])} | {out}")
+    gpus = a.gpus.split(",")[0] if smoke else a.gpus
+    job = make_job(entry, database_path, out, key, cohort, k, assets, budget, smoke)
+    meta = dict(protocol(key, cohort, assets, k, smoke), checkpoint=assets["checkpoint"],
+                versions=assets["versions"], budget=budget if not smoke else "sequential")
+    run_process(entry, job, out, gpus, meta)
+    if smoke and k == 20:
+        from fd_conv_check import check_result
+        comparison = read(out / "conv_check.json")
+        check_result(comparison)
+        print("K20 CONV CHECK", json.dumps(comparison), flush=True)
+    require(raw.ensure_checkpoint(Path(assets["checkpoint"]), download=False) == assets["checkpoint_sha256"],
+            "Native checkpoint changed")
+    result, digests = validate(out, job, key, cohort, assets, k, smoke=smoke)
+    write(out / "result.json", compact(result))
+    print(f"VERIFIED {label} | {len(digests)} | {result['score']:.4f} | failures=0")
+    return result, digests
+
+
 def run_matrix(a, entry, test, exp, parent):
     budget = resources(len(a.gpus.split(",")), a.per_gpu, cpu_cap(a.cpu_limit))
     print("Ray limits", budget, "GPU IDs", a.gpus)
@@ -279,28 +310,7 @@ def run_matrix(a, entry, test, exp, parent):
     summary = {}
 
     def execute(key, k, out, smoke=False):
-        full = cohorts[key]
-        cohort = shortened(full) if smoke else full
-        label = ("smoke " if smoke else "") + f"{key} K{k}"
-        state.update(job=label, out=str(out))
-        write(root / "state.json", state)
-        print(f"START {label} | {len(cohort['pairs'])} | {out}")
-        gpus = a.gpus.split(",")[0] if smoke else a.gpus
-        job = make_job(entry, db[key], out, key, cohort, k, assets, budget, smoke)
-        meta = dict(protocol(key, cohort, assets, k, smoke), checkpoint=assets["checkpoint"],
-                    versions=assets["versions"], budget=budget if not smoke else "sequential")
-        run_process(entry, job, out, gpus, meta)
-        if smoke and k == 20:
-            from fd_conv_check import check_result
-            comparison = read(out / "conv_check.json")
-            check_result(comparison)
-            print("K20 CONV CHECK", json.dumps(comparison), flush=True)
-        require(raw.ensure_checkpoint(Path(assets["checkpoint"]), download=False) == assets["checkpoint_sha256"],
-                "Native checkpoint changed")
-        result, digests = validate(out, job, key, cohort, assets, k, smoke=smoke)
-        write(out / "result.json", compact(result))
-        print(f"VERIFIED {label} | {len(digests)} | {result['score']:.4f} | failures=0")
-        return result, digests
+        return simulate(a, entry, db[key], root, state, key, cohorts[key], k, out, assets, budget, smoke)
 
     try:
         if pending and not any(k == 20 for _, k in cached):

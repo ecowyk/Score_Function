@@ -10,4 +10,4 @@ See the [paper](https://arxiv.org/abs/2509.21961) and the upstream [Apache 2.0 l
 - The nuPlan adapter in ../fd_planner.py derives from flow_drive/planner/planner.py. It omits PDM, rendering and experiment tracking, and records a first-frame audit.
 - The scheduler in flow_drive/euler.py derives from [Hugging Face Diffusers v0.36.0](https://github.com/huggingface/diffusers/blob/v0.36.0/src/diffusers/schedulers/scheduling_flow_match_euler_discrete.py), Apache 2.0. The original copyright header is retained. Configuration mixins and output packaging are replaced with a simple namespace and a dataclass. The numerical schedule and Euler update methods are retained.
 
-No pretrained weights are included. The launcher fetches the upstream checkpoint separately.
+The source tree omits weights. The combined 4 s offline bundle contains the unmodified epoch 110 upstream checkpoint at checkpoints/flow_drive_model.pth (Git blob 6c370226e8728e120f6124518e088beb4feb6622).

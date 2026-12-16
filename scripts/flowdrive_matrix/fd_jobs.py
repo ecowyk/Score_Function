@@ -29,7 +29,10 @@ def require(test, message):
 
 
 def score_method(assets):
-    return dict(METHOD, score_grid="native40") if assets.get("native_4s") else METHOD
+    threshold = assets.get("min_speed_mps", METHOD["min_speed_mps"])
+    require(type(threshold) in (int, float) and threshold in (0.0, 1.5), "Unsupported speed gate")
+    return dict(METHOD, min_speed_mps=float(threshold),
+                score_grid="native40" if assets.get("native_4s") else "prefix40")
 
 
 def resources(gpus, per_gpu, cpu_limit):
@@ -47,6 +50,8 @@ def planner(out, assets, k):
                  score_checkpoint=assets["weights"], score_hashes=assets["hashes"])
         if assets.get("native_4s"):
             p["native_4s"] = True
+        if "min_speed_mps" in assets:
+            p["min_speed_mps"] = score_method(assets)["min_speed_mps"]
     return {"flow_drive": p}
 
 
@@ -118,6 +123,11 @@ def check_config(out, expected, cohort, k):
     if k:
         require(factory["flow_drive"].get("native_4s", False) is
                 expected["planner"]["flow_drive"].get("native_4s", False), f"{out}: wrong Score horizon")
+        threshold = expected["planner"]["flow_drive"].get("min_speed_mps")
+        saved_speed = factory["flow_drive"].get("min_speed_mps")
+        require((saved_speed is None and threshold is None) or
+                (type(saved_speed) in (int, float) and saved_speed == threshold),
+                f"{out}: wrong speed gate in planner")
     for name in ("_target_", "post_mode") + (("score_hashes",) if k else ()):
         require(factory["flow_drive"][name] == expected["planner"]["flow_drive"][name],
                 f"{out}: planner mismatch {name}")
@@ -147,18 +157,25 @@ def validate(out, expected_job, key, cohort, assets, k, *, smoke=False, receipt=
                 f"{out}: original result does not match the real report")
     if k:
         frames = skipped = 0
+        method = score_method(assets)
+        threshold = method["min_speed_mps"]
         for token in digests:
             row = read(out / "audit" / f"{token}.json")
             gated = row["gated"]
-            require(row.get("score_grid", "prefix40") == score_method(assets)["score_grid"],
+            require(row.get("score_grid", "prefix40") == method["score_grid"],
                     f"{out}: wrong Score grid")
+            if "min_speed_mps" in assets or "min_speed_mps" in row:
+                require(type(row.get("min_speed_mps")) in (int, float) and row["min_speed_mps"] == threshold,
+                        f"{out}: wrong audited speed gate for {token}")
             require(row.get("score_conv") == METHOD["score_conv"], f"{out}: wrong Score kernel version")
             require(type(gated) is bool and row["score_hashes"] == assets["hashes"]
                     and row["score_steps"] == (0 if gated else 20)
                     and re.fullmatch("[0-9a-f]{64}", row["final_sha256"])
-                    and 0 <= row["speed_mps"] < math.inf and (row["speed_mps"] < 1.5) == gated
+                    and type(row.get("speed_mps")) in (int, float) and 0 <= row["speed_mps"] < math.inf
+                    and (row["speed_mps"] < threshold) == gated
                     and (not gated or row["final_sha256"] == digests[token])
                     and type(row["frames"]) is int and type(row["skipped"]) is int
+                    and (threshold > 0 or row["skipped"] == 0)
                     and row["frames"] > 0 and int(gated) <= row["skipped"] <= row["frames"] - int(not gated),
                     f"{out}: invalid K20 audit for {token}")
             frames += row["frames"]

@@ -5,6 +5,7 @@ import hashlib
 import json
 import random
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,7 +18,7 @@ from fd_conv_check import set_fast, verify
 from fd_horizon import check_horizon
 from fd_planner import FlowDriveRaw, outputs_to_trajectory
 from flow_drive.utils.train_utils import set_seed
-from score_function.model.refinement import refine_ego
+from score_function.model.refinement import compute_planned_speed_mps, refine_ego
 from score_function.utils.normalizer import normalize_ego_future, denormalize_ego_future
 from score_function.utils.train_utils import file_hash
 from urban_driver_score.runtime import load_score, load_conditions
@@ -62,7 +63,7 @@ def load_frozen(config, weights, hashes, device, native_4s=False):
 
 
 @torch.no_grad()
-def refine(outputs, branch, normalizer, scene, route):
+def refine(outputs, branch, normalizer, scene, route, *, min_speed_mps=1.5, audit_speed=False):
     if tuple(outputs.shape) != (1, 40, 3) or not torch.isfinite(outputs).all():
         raise ValueError("Expected a finite FlowDrive proposal [1,40,3]")
     yaw = outputs[..., 2:3]
@@ -71,10 +72,13 @@ def refine(outputs, branch, normalizer, scene, route):
     x, trace = refine_ego(
         branch, initial, scene, route, normalizer, sigma=0.1, gamma=0.1, steps=20,
         heading_projection=True, record_trace=False, min_progress_ratio=0.0,
-        near_horizon_ramp_steps=0, min_speed_mps=1.5, speed_horizon_steps=10,
+        near_horizon_ramp_steps=0, min_speed_mps=min_speed_mps, speed_horizon_steps=10,
         speed_gate_mode="all")
+    # With the gate off refine_ego skips computing speed. Record it only for the first-frame audit.
+    if audit_speed and trace["initial_planned_speed_mps"] is None:
+        trace["initial_planned_speed_mps"] = compute_planned_speed_mps(initial, normalizer, 10).tolist()
     gated = trace["speed_gated"]
-    if trace["completed_steps"] != (0 if gated else 20):
+    if (min_speed_mps == 0 and gated) or trace["completed_steps"] != (0 if gated else 20):
         raise RuntimeError("Unexpected number of MDI steps")
     if gated:
         return outputs, trace  # Exact native tensor, including the original yaw.
@@ -94,12 +98,16 @@ def preflight_score(config, weights, hashes, native_4s=False):
     stationary = torch.zeros(1, 40, 3)
     moving = stationary.clone()
     moving[0, :, 0] = torch.arange(1, 41) * 0.3
-    for poses, gate in [(stationary, True), (moving, False)]:
-        refined, trace = refine(poses, branch, args.state_normalizer, scene, route)
-        if trace["speed_gated"] != gate or refined.shape != poses.shape or (gate and refined is not poses):
-            raise ValueError("Short-horizon Score preflight failed")
+    thresholds = (1.5, 0.0) if native_4s else (1.5,)
+    for threshold in thresholds:
+        for poses, gate in [(stationary, threshold > 0), (moving, False)]:
+            refined, trace = refine(poses, branch, args.state_normalizer, scene, route,
+                                    min_speed_mps=threshold, audit_speed=True)
+            if (trace["speed_gated"] != gate or (trace["initial_planned_speed_mps"][0] < threshold) != gate
+                    or refined.shape != poses.shape or (gate and refined is not poses)):
+                raise ValueError("Short-horizon Score preflight failed")
     grid = "native T40" if native_4s else "T80 -> prefix40"
-    print(f"CHECKED WSD E150 | {grid} | stationary K0 bypass and moving K20")
+    print(f"CHECKED WSD E150 | {grid} | stationary and moving K20 | thresholds {thresholds}")
 
 
 def digest(x):
@@ -108,8 +116,11 @@ def digest(x):
 
 class FlowDriveScore(FlowDriveRaw):
     def __init__(self, scenario, checkpoint, audit_dir, score_config, score_checkpoint, score_hashes,
-                 post_mode=0, verify_convolutions=False, native_4s=False):
+                 post_mode=0, verify_convolutions=False, native_4s=False, min_speed_mps=1.5):
         super().__init__(scenario, checkpoint, audit_dir, post_mode)
+        if type(min_speed_mps) not in (float, int) or min_speed_mps not in (0.0, 1.5):
+            raise ValueError("Expected a speed threshold of 1.5 or 0.0 m/s")
+        self._min_speed_mps = float(min_speed_mps)
         self._verify_convolutions = verify_convolutions
         self._native_4s = native_4s
         self._score_files = score_config, score_checkpoint, tuple(score_hashes)
@@ -142,10 +153,11 @@ class FlowDriveScore(FlowDriveRaw):
             route = self._route_encoder(dp["route_lanes"])
             if tuple(scene.shape) != (1, 107, 192) or tuple(route.shape) != (1, 192):
                 raise ValueError("Unexpected frozen DP context")
-            final, trace = refine(native, self._branch, self._args.state_normalizer, scene, route)
+            final, trace = refine(native, self._branch, self._args.state_normalizer, scene, route,
+                                  min_speed_mps=self._min_speed_mps, audit_speed=self._iteration == 0)
             if self._iteration == 0 and self._verify_convolutions:
-                verify(refine, native, self._branch, self._args.state_normalizer, scene, route,
-                       trace["speed_gated"], self._audit_dir, self._token)
+                verify(partial(refine, min_speed_mps=self._min_speed_mps), native, self._branch,
+                       self._args.state_normalizer, scene, route, trace["speed_gated"], self._audit_dir, self._token)
         states = outputs_to_trajectory(final, current_input.history.ego_states,
                                        self._future_horizon, self._step_interval)
         trajectory = InterpolatedTrajectory(trajectory=states)
@@ -157,7 +169,8 @@ class FlowDriveScore(FlowDriveRaw):
                        steps=len(self._planner.noise_scheduler.timesteps), post_mode=0, poses=40,
                        states=len(times), xy_yaw_sha256=digest(native), final_sha256=digest(final),
                        score_conv="dilated_cudnn_fp32_v1", score_hashes=self._score_files[2], score_steps=trace["completed_steps"],
-                       gated=trace["speed_gated"], speed_mps=trace["initial_planned_speed_mps"][0])
+                       min_speed_mps=self._min_speed_mps, gated=trace["speed_gated"],
+                       speed_mps=trace["initial_planned_speed_mps"][0])
             if self._native_4s:
                 row["score_grid"] = "native40"
             (self._audit_dir / f"{self._token}.json").write_text(json.dumps(row, allow_nan=False)+"\n")
