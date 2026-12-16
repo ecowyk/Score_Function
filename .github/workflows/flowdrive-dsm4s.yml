@@ -32,3 +32,27 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_training_pipeline.py' -v
       - run: python -m unittest discover -s scripts/flowdrive_matrix -v
 
+      - name: Package tracked training and evaluation code
+        run: |
+          set -euo pipefail
+          mkdir -p dist/FlowDrive_DSM4s
+          git archive HEAD score_function urban_driver_score train_score_branch.py \
+            configs/score_function.json scripts/train.sh scripts/fork_g_continuation.py \
+            scripts/flowdrive_dsm4s scripts/flowdrive_matrix scripts/flowdrive_k0 \
+            tests/test_dsm4s_training.py tests/test_dsm4s_recipe.py tests/test_training_pipeline.py \
+            | tar -xf - -C dist/FlowDrive_DSM4s
+          (
+            cd dist/FlowDrive_DSM4s
+            cp scripts/flowdrive_dsm4s/README.md README.md
+            echo "$GITHUB_SHA" > GIT_COMMIT
+            bash scripts/flowdrive_dsm4s/run.sh --help
+            python -B -m unittest discover -s tests -p 'test_dsm4s*.py' -v
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          )
+          tar -czf FlowDrive_DSM4s.tar.gz -C dist FlowDrive_DSM4s
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlowDrive_DSM4s
+          path: FlowDrive_DSM4s.tar.gz
+          if-no-files-found: error
+          retention-days: 14
