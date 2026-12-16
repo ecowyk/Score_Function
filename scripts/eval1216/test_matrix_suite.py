@@ -13,6 +13,9 @@ import matrix as m
 import suite
 
 
+REAL_MAKE_JOB = m.make_job
+
+
 class QueueTest(unittest.TestCase):
     def setUp(self):
         t = TemporaryDirectory()
@@ -25,7 +28,7 @@ class QueueTest(unittest.TestCase):
         self.base = dict(cohorts={key: self.data for key in m.CELLS}, entry="/fake")
         self.calls = []
         self.fail = None
-        for ctx in [patch.object(suite, "make_plan", return_value=self.base),
+        for ctx in [patch.object(suite, "make_plan", side_effect=self.fake_plan),
                     patch.object(m, "preflight", side_effect=self.prepare),
                     patch.object(m, "make_job", return_value={}),
                     patch.object(m, "invoke", side_effect=self.launch),
@@ -36,6 +39,11 @@ class QueueTest(unittest.TestCase):
                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO())]:
             ctx.__enter__()
             self.addCleanup(ctx.__exit__, None, None, None)
+
+    def fake_plan(self, a):
+        if not a.check_only and not a.resume:
+            m.write(a.run_dir / "plan.json", self.base)
+        return self.base
 
     def prepare(self, a, base, name, overrides):
         return dict(name=name, assets={}, signature=name,
@@ -127,7 +135,7 @@ class QueueTest(unittest.TestCase):
             with patch("hydra.compose", return_value=cfg) as call:
                 # A minimal Hydra context plus fake defaults checks mode routing and option wiring.
                 with patch("hydra.initialize_config_dir"):
-                    job = m.make_job(base, v, key, self.data, 20, m.location(self.root, key), False)
+                    job = REAL_MAKE_JOB(base, v, key, self.data, 20, m.location(self.root, key), False)
             self.assertIn("scenario_builder=" + ("nuplan" if split == "val" else "nuplan_challenge"),
                           call.call_args.kwargs["overrides"])
             self.assertEqual(job["planner"]["dp"]["min_speed_mps"], 0.0)
