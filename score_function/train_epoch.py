@@ -14,9 +14,22 @@ from score_function.utils.train_utils import sample_noise
 from score_function.utils.training_budget import learning_rate_at_step
 
 
+def dsm_target(target, model):
+    """Keep DP inputs and augmentation on 80 samples. Crop only the DSM target."""
+    length = getattr(model, "future_len", 80)
+    if length == 40:
+        if target.ndim != 3 or target.shape[1:] != (80, 4):
+            raise ValueError("4 s training requires a normalized DP ego target [B,80,4]")
+        return target[:, :40, :].contiguous()
+    return target
+
+
 @torch.no_grad()
 def validate_epoch(models, dataset, cfg, device, *, description="Validation"):
     """No padding/duplicate validation frames; all ranks reduce sums and counts."""
+    if len({getattr(m, "future_len", 80) for m in models.values()}) != 1:
+        raise ValueError("Raw and EMA validation require the same DSM horizon")
+    reference = next(iter(models.values()))
     for model in models.values():
         model.eval()
     totals = torch.zeros(len(models) + 1, dtype=torch.float64, device=device)
@@ -28,11 +41,12 @@ def validate_epoch(models, dataset, cfg, device, *, description="Validation"):
         completed = 0
         for cpu_batch in batches:
             batch = device_batch(cpu_batch, device)
+            target = dsm_target(batch["target"], reference)
             for repeat in range(cfg["validation_repeats"]):
                 noise = sample_noise(
-                    (80, 4), batch["tokens"], cfg["validation_seed"], f"clean_validation_{repeat}"
+                    tuple(target.shape[1:]), batch["tokens"], cfg["validation_seed"], f"clean_validation_{repeat}"
                 ).to(device)
-                noisy = batch["target"] + cfg["sigma"] * noise
+                noisy = target + cfg["sigma"] * noise
                 for index, model in enumerate(models.values()):
                     score = model(noisy, batch["context"], batch["route"], **neighbor_kwargs(batch))
                     error = (cfg["sigma"] * score + noise).square()
@@ -85,12 +99,13 @@ def train_epoch(
             if batch_transform is not None:
                 with torch.no_grad():
                     batch = batch_transform(batch)
-            sample_presentations += batch["target"].shape[0] * world
-            noise = torch.randn_like(batch["target"])
+            target = dsm_target(batch["target"], model)
+            sample_presentations += target.shape[0] * world
+            noise = torch.randn_like(target)
             sync = wrapped.no_sync() if world > 1 and micro < accumulation - 1 else nullcontext()
             with sync:
                 score = wrapped(
-                    batch["target"] + cfg["sigma"] * noise,
+                    target + cfg["sigma"] * noise,
                     batch["context"],
                     batch["route"],
                     **neighbor_kwargs(batch),

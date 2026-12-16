@@ -20,6 +20,18 @@ bash scripts/flowdrive_matrix/run.sh --status --watch 10
 - 修复版队列中断后，将 `RUN_DIR` 设为该队列启动时打印的绝对路径，再执行 `bash scripts/flowdrive_matrix/run.sh --resume "$RUN_DIR" --gpus 0,1,2,3,4,5,6,7`。将重新读取并核验已完成的结果，未完成的一整项会在新目录重跑，保留中断目录。支持调整并发。省略 `--resume` 时创建新队列。
 - 首次运行会等前置检查完成后再写入 `plan.json`。查看特定队列可使用 `--status --run-dir /absolute/RUN_DIR --watch 10`。监控器退出不影响仿真。
 
+## 原生 4 秒 DSM 评测
+
+在原生 40 步模型训练完成并导出最终 EMA 后，手动使用 `--native-4s`。先在 CPU 上检查，以下命令不会启动仿真。
+
+```bash
+bash scripts/flowdrive_matrix/run.sh --native-4s --check-only
+```
+
+默认权重目录是 `<root>/outputs/score_aligned_1004/S10_G_flowdrive4s_b4096_wsd_20261216/runs/S10-G-b4096-wsd/score`，可以通过 `--score-dir` 指定包含 `config.json` 和 `final_ema.pt` 的其他目录。模型必须在 40 步上训练，位置编码为 `[1,40,192]`，导出信息须包含 `native_horizon_steps=40` 和 `sample_interval_s=0.1`。加载时不截取位置编码，遇到 80 步权重直接报错。省略 `--native-4s` 时沿用原有 80 步模型的前 40 点适配。
+
+需要正式评测时移除 `--check-only`。原生结果写入 `$NUPLAN_EXP_ROOT/flowdrive_matrix_native4s/`，K20 协议与首帧审计标记为 `native40`。用 `bash scripts/flowdrive_matrix/run.sh --status --native-4s` 查看进度。恢复时使用 `--native-4s --resume latest` 并沿用原权重路径。两种模式独立查找各自最新的队列。
+
 ## 复用和配对
 
 | 阶段 | 每项场景数 | K0 | K20 |

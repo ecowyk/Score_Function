@@ -6,6 +6,7 @@ import torch
 
 from score_function.loss import fixed_sigma_dsm_loss
 from score_function.model.score_branch import build_model
+from score_function.train_epoch import dsm_target
 from score_function.utils.dataset import ShardedDataset, collate_cpu, device_batch
 from score_function.utils.neighbor import neighbor_kwargs
 from score_function.utils.train_utils import atomic_write, file_hash, resolve_path, source_hashes
@@ -29,8 +30,9 @@ def run_smoke(config, device_override=None):
     batch = device_batch(collate_cpu([dataset[i] for i in range(count)]), device)
     dataset.close()
     model = build_model(config, device)
-    sigma, noise = config["training"]["sigma"], torch.randn_like(batch["target"])
-    noisy = batch["target"] + sigma * noise
+    target = dsm_target(batch["target"], model)
+    sigma, noise = config["training"]["sigma"], torch.randn_like(target)
+    noisy = target + sigma * noise
     optimizer = torch.optim.AdamW(model.parameters(), lr=settings["learning_rate"], weight_decay=0)
 
     def objective():

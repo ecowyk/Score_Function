@@ -51,11 +51,17 @@ def load_config(path, root=None, overrides=()):
     model, cfg = config["model"], config["training"]
     if (
         model["architecture"] != "temporal_score_function"
-        or model["future_len"] != 80
+        or type(model["future_len"]) is not int
+        or model["future_len"] not in (40, 80)
         or model["input_dim"] != 4
         or model["context_dim"] != 192
     ):
-        raise ValueError("Require clean ego80x4 and official context width192")
+        raise ValueError("Require 40 or 80 ego poses, 4 coordinates and 192-wide context")
+    if model["future_len"] == 40 and (
+        model["parameterization"] != "score" or not model.get("temporal_attention")
+        or model.get("neighbor_future", False)
+    ):
+        raise ValueError("The 40-step DSM requires an ego-only G score without neighbor futures")
     if (
         model["hidden_dim"] <= 0
         or model["num_heads"] <= 0

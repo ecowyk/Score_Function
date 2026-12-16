@@ -14,6 +14,7 @@ from nuplan.planning.simulation.trajectory.interpolated_trajectory import Interp
 
 from fd_checkpoint import BLOB
 from fd_conv_check import set_fast, verify
+from fd_horizon import check_horizon
 from fd_planner import FlowDriveRaw, outputs_to_trajectory
 from flow_drive.utils.train_utils import set_seed
 from score_function.model.refinement import refine_ego
@@ -36,7 +37,7 @@ def preserve_rng():
         torch.cuda.set_rng_state(cuda)
 
 
-def load_frozen(config, weights, hashes, device):
+def load_frozen(config, weights, hashes, device, native_4s=False):
     if [file_hash(config), file_hash(weights)] != list(hashes):
         raise ValueError("Score artifacts changed after preflight")
     cfg, state, branch, args = load_score(config, weights, device)
@@ -48,14 +49,13 @@ def load_frozen(config, weights, hashes, device):
             and tr["batch_size"] == 4096 and tr["lr_schedule"] == "cosine_decay"
             and str(tr.get("init_from_checkpoint", "")).endswith("/S10-G-b4096/score/last.pt")):
         raise ValueError("Expected single-block S10-G-B4096-WSD E150 final EMA")
-    # Strict loading above validates every parameter at T=80. Only the local
-    # frozen instance gets a shorter position table. No rescaling or padding.
-    if branch.future_len != 80 or tuple(branch.temporal_pos.shape) != (1, 80, 192):
-        raise ValueError("Unexpected 80-step Score architecture")
-    branch.temporal_pos = torch.nn.Parameter(
-        branch.temporal_pos.detach()[:, :40, :].clone(), requires_grad=False)
-    branch.future_len = 40
-    branch.feature_receptive_field = branch.temporal_receptive_field = 40
+    # load_score strictly loaded every parameter at the training horizon.
+    check_horizon(cfg, state, branch, native_4s)
+    if not native_4s:
+        branch.temporal_pos = torch.nn.Parameter(
+            branch.temporal_pos.detach()[:, :40, :].clone(), requires_grad=False)
+        branch.future_len = 40
+        branch.feature_receptive_field = branch.temporal_receptive_field = 40
     set_fast(branch, True)
     encoder, route = load_conditions(cfg, args, device)
     return branch, args, encoder, route
@@ -86,9 +86,9 @@ def refine(outputs, branch, normalizer, scene, route):
 
 
 @torch.no_grad()
-def preflight_score(config, weights, hashes):
+def preflight_score(config, weights, hashes, native_4s=False):
     from diffusion_planner.data_process.data_processor import DataProcessor
-    branch, args, _, _ = load_frozen(config, weights, hashes, "cpu")
+    branch, args, _, _ = load_frozen(config, weights, hashes, "cpu", native_4s)
     DataProcessor(args)  # Also check that the worker's DP adapter can be constructed.
     scene, route = torch.zeros(1, 107, 192), torch.zeros(1, 192)
     stationary = torch.zeros(1, 40, 3)
@@ -98,7 +98,8 @@ def preflight_score(config, weights, hashes):
         refined, trace = refine(poses, branch, args.state_normalizer, scene, route)
         if trace["speed_gated"] != gate or refined.shape != poses.shape or (gate and refined is not poses):
             raise ValueError("Short-horizon Score preflight failed")
-    print("CHECKED WSD E150 | T80 -> prefix40 | stationary K0 bypass and moving K20")
+    grid = "native T40" if native_4s else "T80 -> prefix40"
+    print(f"CHECKED WSD E150 | {grid} | stationary K0 bypass and moving K20")
 
 
 def digest(x):
@@ -107,9 +108,10 @@ def digest(x):
 
 class FlowDriveScore(FlowDriveRaw):
     def __init__(self, scenario, checkpoint, audit_dir, score_config, score_checkpoint, score_hashes,
-                 post_mode=0, verify_convolutions=False):
+                 post_mode=0, verify_convolutions=False, native_4s=False):
         super().__init__(scenario, checkpoint, audit_dir, post_mode)
         self._verify_convolutions = verify_convolutions
+        self._native_4s = native_4s
         self._score_files = score_config, score_checkpoint, tuple(score_hashes)
 
     def name(self):
@@ -122,7 +124,7 @@ class FlowDriveScore(FlowDriveRaw):
         with preserve_rng():
             from diffusion_planner.data_process.data_processor import DataProcessor
             self._branch, self._args, self._encoder, self._route_encoder = load_frozen(
-                *self._score_files, self._device)
+                *self._score_files, self._device, self._native_4s)
             self._dp = DataProcessor(self._args)
 
     @torch.no_grad()
@@ -156,6 +158,8 @@ class FlowDriveScore(FlowDriveRaw):
                        states=len(times), xy_yaw_sha256=digest(native), final_sha256=digest(final),
                        score_conv="dilated_cudnn_fp32_v1", score_hashes=self._score_files[2], score_steps=trace["completed_steps"],
                        gated=trace["speed_gated"], speed_mps=trace["initial_planned_speed_mps"][0])
+            if self._native_4s:
+                row["score_grid"] = "native40"
             (self._audit_dir / f"{self._token}.json").write_text(json.dumps(row, allow_nan=False)+"\n")
         self._skipped += int(trace["speed_gated"])
         self._iteration += 1

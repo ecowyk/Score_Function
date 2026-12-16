@@ -22,11 +22,13 @@ sys.path[:0] = [str(HERE), str(NATIVE), str(ROOT)]
 
 import launch as raw
 from fd_cohorts import SPLITS, load_cohorts
+from fd_horizon import matrix_dir
 from fd_jobs import (CHALLENGE, METHOD, hard_candidates, make_job, protocol, read,
-                     require, resources, validate)
+                     require, resources, score_method, validate)
 from fd_metrics import paired
 
 SCORE = "outputs/score_aligned_1004/S10_G_b4096_wsd_20261211/runs/S10-G-b4096-wsd/score"
+SCORE_4S = "outputs/score_aligned_1004/S10_G_flowdrive4s_b4096_wsd_20261216/runs/S10-G-b4096-wsd/score"
 CELLS = [f"{split}_{mode}" for split in ("hard", "random", "val") for mode in ("NR", "R")]
 write = raw.write
 
@@ -39,6 +41,7 @@ def arguments():
     p.add_argument("--cpu-limit", type=int, default=120)
     p.add_argument("--checkpoint", type=Path, help="Existing FlowDrive epoch 110 .pth")
     p.add_argument("--score-dir", type=Path, help="B4096-WSD score directory")
+    p.add_argument("--native-4s", action="store_true", help="Require a native 40-step DSM final EMA")
     p.add_argument("--hard-root", type=Path, help="Prefer only this previous FlowDrive K0 RUN_DIR")
     p.add_argument("--manifest", type=Path, help="Historical DP/Flow inputs.json")
     p.add_argument("--check-only", action="store_true", help="CPU and archive checks without simulation")
@@ -51,6 +54,7 @@ def arguments():
         p.error("Repeated GPU")
     a.gpus = ",".join(map(str, ids))
     a.root = a.root.expanduser().resolve()
+    a.score_dir = a.score_dir or a.root / (SCORE_4S if a.native_4s else SCORE)
     if a.hard_root:
         a.hard_root = a.hard_root.resolve(strict=True)
         if not (a.hard_root / "queue.json").is_file():
@@ -94,7 +98,7 @@ def active_pids():
         fast = ("-" in argv[1:4] and any(x.endswith("/FlowDrive_K0") for x in argv[:5])
                 and not {"--plan", "--status"}.intersection(argv))
         sim = any(x.endswith("/run_simulation.py") for x in argv[:5]) and any(
-            re.search("/(flowdrive_k0|flowdrive_matrix)/", x) and x.endswith("/launch") for x in argv)
+            re.search("/(flowdrive_k0|flowdrive_matrix(_native4s)?)/", x) and x.endswith("/launch") for x in argv)
         if old or fast or sim:
             yield p.parent.name
 
@@ -104,7 +108,7 @@ def sha(path):
 
 
 def assets_for(a, test):
-    cfg_dir = a.score_dir or a.root / SCORE
+    cfg_dir = a.score_dir.expanduser()
     cfg, weights = (cfg_dir / "config.json").resolve(strict=True), (cfg_dir / "final_ema.pt").resolve(strict=True)
     source = read(cfg)["paths"]
     dp = (Path(source["root"]) / source["planner_dir"]).resolve(strict=True)
@@ -121,9 +125,10 @@ def assets_for(a, test):
     versions = raw.preflight(ckpt, a.gpus, a.check_only)
     from fd_scored import preflight_score
     hashes = [sha(cfg), sha(weights)]
-    preflight_score(str(cfg), str(weights), hashes)
+    preflight_score(str(cfg), str(weights), hashes, native_4s=a.native_4s)
     return dict(checkpoint=str(ckpt), checkpoint_sha256=ckpt_sha, config=str(cfg), weights=str(weights),
-                hashes=hashes, dp=str(dp), test=str(test), versions=versions)
+                hashes=hashes, dp=str(dp), test=str(test), versions=versions,
+                **({"native_4s": True} if a.native_4s else {}))
 
 
 def database(key, cohort, test):
@@ -230,7 +235,7 @@ def run_matrix(a, entry, test, exp, parent):
     cohorts = load_cohorts(exp, a.manifest)
     db = {key: database(key, coh, test) for key, coh in cohorts.items()}
     root = choose_root(parent, a)
-    fingerprint = dict(assets=assets, score=METHOD, seed=raw.SEED, flowdrive=raw.REVISION,
+    fingerprint = dict(assets=assets, score=score_method(assets), seed=raw.SEED, flowdrive=raw.REVISION,
                        databases={key: str(x) for key, x in db.items()},
                        pairs_sha256={key: hashlib.sha256(json.dumps(coh["pairs"]).encode()).hexdigest()
                                      for key, coh in cohorts.items()})
@@ -330,14 +335,14 @@ def run_matrix(a, entry, test, exp, parent):
     except BaseException as exc:
         state.update(state="failed", error=f"{type(exc).__name__}: {exc}")
         write(root / "state.json", state)
-        print(f"RESUME with --resume {root}")
+        print(f"RESUME with {'--native-4s ' if assets.get('native_4s') else ''}--resume {root}")
         raise
 
 
 def main():
     a = arguments()
     entry, test, exp = raw.configure(a)
-    parent = exp / "flowdrive_matrix"
+    parent = exp / matrix_dir(a.native_4s)
     if a.check_only:
         return run_matrix(a, entry, test, exp, parent)
     parent.mkdir(parents=True, exist_ok=True)

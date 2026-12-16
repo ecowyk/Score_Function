@@ -28,6 +28,10 @@ def require(test, message):
         raise ValueError(message)
 
 
+def score_method(assets):
+    return dict(METHOD, score_grid="native40") if assets.get("native_4s") else METHOD
+
+
 def resources(gpus, per_gpu, cpu_limit):
     require(per_gpu in (1, 2, 4, 8) and gpus > 0 and cpu_limit >= 2, "Bad worker budget")
     threads = min(120, gpus * 15, 2 * gpus * per_gpu, cpu_limit)
@@ -41,6 +45,8 @@ def planner(out, assets, k):
     if k == 20:
         p.update(_target_="fd_scored.FlowDriveScore", score_config=assets["config"],
                  score_checkpoint=assets["weights"], score_hashes=assets["hashes"])
+        if assets.get("native_4s"):
+            p["native_4s"] = True
     return {"flow_drive": p}
 
 
@@ -92,7 +98,7 @@ def protocol(key, cohort, assets, k, smoke):
                 sampler_seed="520 + iteration", horizon_s=4, checkpoint_blob=raw.BLOB,
                 checkpoint_sha256=assets["checkpoint_sha256"], upstream=raw.REVISION,
                 tokens=cohort["filter"]["scenario_tokens"],
-                **(dict(score_hashes=assets["hashes"], refinement=METHOD) if k else {}))
+                **(dict(score_hashes=assets["hashes"], refinement=score_method(assets)) if k else {}))
 
 
 def check_config(out, expected, cohort, k):
@@ -109,6 +115,9 @@ def check_config(out, expected, cohort, k):
     require(aggregator(saved) == aggregator(expected), f"{out}: different scoring settings")
     factory = saved["planner"]
     require(list(factory) == ["flow_drive"], f"{out}: unexpected planner")
+    if k:
+        require(factory["flow_drive"].get("native_4s", False) is
+                expected["planner"]["flow_drive"].get("native_4s", False), f"{out}: wrong Score horizon")
     for name in ("_target_", "post_mode") + (("score_hashes",) if k else ()):
         require(factory["flow_drive"][name] == expected["planner"]["flow_drive"][name],
                 f"{out}: planner mismatch {name}")
@@ -141,6 +150,8 @@ def validate(out, expected_job, key, cohort, assets, k, *, smoke=False, receipt=
         for token in digests:
             row = read(out / "audit" / f"{token}.json")
             gated = row["gated"]
+            require(row.get("score_grid", "prefix40") == score_method(assets)["score_grid"],
+                    f"{out}: wrong Score grid")
             require(row.get("score_conv") == METHOD["score_conv"], f"{out}: wrong Score kernel version")
             require(type(gated) is bool and row["score_hashes"] == assets["hashes"]
                     and row["score_steps"] == (0 if gated else 20)

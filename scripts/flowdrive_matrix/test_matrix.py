@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,42 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fd_matrix as m
 import fd_metrics as metrics
 import fd_jobs
+import fd_status
+from fd_horizon import check_horizon, matrix_dir
+
+
+class HorizonTests(unittest.TestCase):
+    def test_native_requires_own_training_grid_and_provenance(self):
+        cfg = dict(model=dict(future_len=40), output="/new/runs/S10-G-b4096-wsd",
+                   training=dict(init_from_checkpoint="/new/runs/S10-G-b4096/score/last.pt"))
+        state = dict(native_horizon_steps=40, sample_interval_s=0.1)
+        def model(length, width=192):
+            return SimpleNamespace(future_len=length, temporal_pos=SimpleNamespace(shape=(1, length, width)))
+        branch = model(40)
+        check_horizon(cfg, state, branch, True)
+        for invalid in ({}, dict(state, native_horizon_steps=80), dict(state, sample_interval_s=0.2)):
+            with self.assertRaises(ValueError):
+                check_horizon(cfg, invalid, branch, True)
+        for bad in (model(80), model(40, 128)):
+            with self.assertRaises(ValueError):
+                check_horizon(cfg, state, bad, True)
+        with self.assertRaises(ValueError):
+            check_horizon(cfg, state, branch, False)
+        old = dict(cfg, model=dict(future_len=80))
+        check_horizon(old, {}, model(80), False)
+        with self.assertRaises(ValueError):
+            check_horizon(old, state, model(80), True)
+        cfg["training"]["init_from_checkpoint"] = "/old/runs/S10-G-b4096/score/last.pt"
+        with self.assertRaises(ValueError):
+            check_horizon(cfg, state, branch, True)
+
+    def test_weights_default_and_override(self):
+        for flags, expected in (([], m.SCORE), (["--native-4s"], m.SCORE_4S),
+                                (["--native-4s", "--score-dir", "/override"], "/override")):
+            with patch.object(sys, "argv", ["fd_matrix.py", "--root", "/test", "--gpus", "0", *flags]):
+                args = m.arguments()
+                self.assertEqual(args.score_dir, Path("/test") / expected)
+                self.assertEqual(args.native_4s, bool(flags))
 
 
 class MatrixTest(unittest.TestCase):
@@ -76,6 +113,8 @@ class MatrixTest(unittest.TestCase):
             row = dict(token=token, seed=520, steps=8, states=41, poses=40, post_mode=0,
                        checkpoint_blob=m.raw.BLOB, xy_yaw_sha256="d"*64)
             if k20:
+                if job["planner"]["flow_drive"].get("native_4s"):
+                    row["score_grid"] = "native40"
                 row.update(score_conv=m.METHOD["score_conv"], score_hashes=meta["score_hashes"], score_steps=20, gated=False, frames=100,
                            skipped=20, speed_mps=2.1, final_sha256="e"*64)
             m.write(out/"audit"/(token+".json"), row)
@@ -139,6 +178,30 @@ class MatrixTest(unittest.TestCase):
         self.execute()
         self.assertFalse(self.calls)
         self.assertFalse(self.parent.exists())
+
+    def test_native_latest_status_resume_and_audit_are_isolated(self):
+        with patch.dict(os.environ, NUPLAN_EXP_ROOT=str(self.exp)):
+            self.execute()
+            original = fd_status._latest()
+            self.assertIsNone(fd_status._latest(True))
+            self.parent = self.exp / matrix_dir(True)
+            self.assets["native_4s"] = True
+            self.execute()
+            root = fd_status._latest(True)
+            self.assertEqual(fd_status._latest(), original)
+            plan = m.read(root / "plan.json")
+            self.assertEqual(plan["inputs"]["score"]["score_grid"], "native40")
+            self.args.resume = original
+            with self.assertRaisesRegex(ValueError, "Invalid --resume"):
+                self.execute()
+            self.calls.clear()
+            self.args.resume = Path("latest")
+            self.execute()
+            self.assertFalse(self.calls)
+            audit = next((Path(plan["cells"][0]["k20"]) / "audit").glob("*.json"))
+            m.write(audit, dict(m.read(audit), score_grid="prefix40"))
+            with self.assertRaisesRegex(ValueError, "wrong Score grid"):
+                self.execute()
 
 
 if __name__ == "__main__":

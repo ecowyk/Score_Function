@@ -7,6 +7,8 @@ from pathlib import Path
 import sys
 import time
 
+from fd_horizon import matrix_dir
+
 
 def _read(path):
     try:
@@ -23,9 +25,9 @@ def _mtime(path):
         return 0.0
 
 
-def _latest():
+def _latest(native_4s=False):
     data = Path(os.getenv("NUPLAN_DATA_ROOT") or "/home/data/wyk/dataset/nuplan")
-    base = Path(os.getenv("NUPLAN_EXP_ROOT") or data / "exp") / "flowdrive_matrix"
+    base = Path(os.getenv("NUPLAN_EXP_ROOT") or data / "exp") / matrix_dir(native_4s)
     # Avoid recursively walking every simulation log directory on shared storage.
     plan = max(base.glob("*/plan.json"), key=lambda p: (_mtime(p), str(p)), default=None)
     return plan.parent if plan else None
@@ -61,10 +63,10 @@ def _progress(out, count):
     print(f"Log: {out / 'console.log'}")
 
 
-def show(root):
-    root = root or _latest()
+def show(root, native_4s=False):
+    root = root or _latest(native_4s)
     if not root:
-        print("Waiting for flowdrive_matrix/*/plan.json ...")
+        print(f"Waiting for {matrix_dir(native_4s)}/*/plan.json ...")
         return None
     state = _read(root / "state.json")
     status = state.get("state", "unknown")
@@ -112,6 +114,7 @@ def show(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--native-4s", action="store_true", help="Select latest native 4 s queue")
     parser.add_argument("--run-dir", type=Path, help="Queue directory (default: most recent plan)")
     parser.add_argument("--watch", type=int, nargs="?", const=10, metavar="SECONDS",
                         help="Refresh until the queue completes or fails (default interval: 10)")
@@ -122,7 +125,7 @@ def main():
         while True:
             if args.watch and sys.stdout.isatty():
                 print("\033[2J\033[H", end="")
-            status = show(args.run_dir)
+            status = show(args.run_dir, args.native_4s)
             sys.stdout.flush()
             if not args.watch or status in ("failed", "complete"):
                 break
