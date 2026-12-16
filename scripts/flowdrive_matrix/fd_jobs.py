@@ -13,7 +13,8 @@ import launch as raw
 SEED = 20260922
 METHOD = dict(steps=20, gamma=0.1, sigma=0.1, heading_projection=True,
               min_speed_mps=1.5, speed_horizon_steps=10, speed_gate_mode="all",
-              min_progress_ratio=0.0, near_horizon_ramp_steps=0, score_grid="prefix40")
+              min_progress_ratio=0.0, near_horizon_ramp_steps=0, score_grid="prefix40",
+              score_conv="dilated_cudnn_fp32_v1")
 SIM_KEYS = ("ego_controller", "observation", "simulation_time_controller",
             "simulation_history_buffer_duration", "simulation_metric")
 
@@ -70,6 +71,8 @@ def make_job(entry, database, out, key, cohort, k, assets, budget, smoke=False):
                run_metric=True, exit_on_failure=True, distributed_mode="SINGLE_NODE",
                disable_callback_parallelization=True, max_callback_workers=2 if smoke else budget["callbacks"],
                hydra={"run": {"dir": "${output_dir}"}, "output_subdir": "${output_dir}/code/hydra"})
+    if k == 20 and smoke:
+        job["planner"]["flow_drive"]["verify_convolutions"] = True
     return job
 
 
@@ -138,6 +141,7 @@ def validate(out, expected_job, key, cohort, assets, k, *, smoke=False, receipt=
         for token in digests:
             row = read(out / "audit" / f"{token}.json")
             gated = row["gated"]
+            require(row.get("score_conv") == METHOD["score_conv"], f"{out}: wrong Score kernel version")
             require(type(gated) is bool and row["score_hashes"] == assets["hashes"]
                     and row["score_steps"] == (0 if gated else 20)
                     and re.fullmatch("[0-9a-f]{64}", row["final_sha256"])

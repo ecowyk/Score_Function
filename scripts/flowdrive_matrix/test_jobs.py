@@ -59,7 +59,7 @@ class JobTests(unittest.TestCase):
             row = dict(token=token, seed=520, steps=8, poses=40, states=41, post_mode=0,
                        checkpoint_blob=jobs.raw.BLOB, xy_yaw_sha256="a" * 64)
             if k:
-                row.update(score_hashes=self.assets["hashes"], score_steps=0 if gated else 20,
+                row.update(score_conv=jobs.METHOD["score_conv"], score_hashes=self.assets["hashes"], score_steps=0 if gated else 20,
                            gated=gated, speed_mps=1.0 if gated else 1.5, frames=3,
                            skipped=int(gated), final_sha256=("a" if gated else "b") * 64)
             self.save(f"audit/{token}.json", row)
@@ -105,7 +105,7 @@ class JobTests(unittest.TestCase):
         self.assertEqual((result["frames"], result["skipped"], result["skip_rate"]), (6, 1, 1 / 6))
         self.reject("protocol.json", dict(refinement=dict(jobs.METHOD, score_grid="padded")))
         self.reject(f"audit/{self.a}.json", dict(final_sha256="b" * 64), dict(skipped=0), dict(gated=1))
-        self.reject(f"audit/{self.b}.json", dict(score_steps=19), dict(speed_mps=1.49),
+        self.reject(f"audit/{self.b}.json", dict(score_steps=19), dict(speed_mps=1.49), dict(score_conv="old"),
                     dict(score_hashes=[]), dict(frames=0), dict(frames=1.5), dict(skipped=3),
                     dict(skipped=False), dict(xy_yaw_sha256=""))
         (self.run / "audit" / f"{self.b}.json").unlink()

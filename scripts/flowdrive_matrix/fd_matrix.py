@@ -285,6 +285,11 @@ def run_matrix(a, entry, test, exp, parent):
         meta = dict(protocol(key, cohort, assets, k, smoke), checkpoint=assets["checkpoint"],
                     versions=assets["versions"], budget=budget if not smoke else "sequential")
         run_process(entry, job, out, gpus, meta)
+        if smoke and k == 20:
+            from fd_conv_check import check_result
+            comparison = read(out / "conv_check.json")
+            check_result(comparison)
+            print("K20 CONV CHECK", json.dumps(comparison), flush=True)
         require(raw.ensure_checkpoint(Path(assets["checkpoint"]), download=False) == assets["checkpoint_sha256"],
                 "Native checkpoint changed")
         result, digests = validate(out, job, key, cohort, assets, k, smoke=smoke)

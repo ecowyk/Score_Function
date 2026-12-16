@@ -66,6 +66,9 @@ class MatrixTest(unittest.TestCase):
         m.write(out/"protocol.json", meta)
         if self.fail == self.calls[-1]:
             raise RuntimeError("simulated Ray failure")
+        if k20 and meta["stage"]=="smoke":
+            m.write(out / "conv_check.json", dict(baseline_ms=1, fast_ms=0.1, max_xy_m=0, max_yaw_rad=0,
+                    repeat_xy_m=0, repeat_yaw_rad=0, restored=True, steps=20, fast_backend=["Cudnn"]))
         runner, agg = [], []
         common = dict(planner_name=meta["planner"], aggregator_type="weighted_average")
         value = .76 if k20 else .75
@@ -73,7 +76,7 @@ class MatrixTest(unittest.TestCase):
             row = dict(token=token, seed=520, steps=8, states=41, poses=40, post_mode=0,
                        checkpoint_blob=m.raw.BLOB, xy_yaw_sha256="d"*64)
             if k20:
-                row.update(score_hashes=meta["score_hashes"], score_steps=20, gated=False, frames=100,
+                row.update(score_conv=m.METHOD["score_conv"], score_hashes=meta["score_hashes"], score_steps=20, gated=False, frames=100,
                            skipped=20, speed_mps=2.1, final_sha256="e"*64)
             m.write(out/"audit"/(token+".json"), row)
             runner.append(dict(planner_name=meta["planner"], scenario_name=token,

@@ -13,6 +13,7 @@ import torch
 from nuplan.planning.simulation.trajectory.interpolated_trajectory import InterpolatedTrajectory
 
 from fd_checkpoint import BLOB
+from fd_conv_check import set_fast, verify
 from fd_planner import FlowDriveRaw, outputs_to_trajectory
 from flow_drive.utils.train_utils import set_seed
 from score_function.model.refinement import refine_ego
@@ -55,6 +56,7 @@ def load_frozen(config, weights, hashes, device):
         branch.temporal_pos.detach()[:, :40, :].clone(), requires_grad=False)
     branch.future_len = 40
     branch.feature_receptive_field = branch.temporal_receptive_field = 40
+    set_fast(branch, True)
     encoder, route = load_conditions(cfg, args, device)
     return branch, args, encoder, route
 
@@ -105,8 +107,9 @@ def digest(x):
 
 class FlowDriveScore(FlowDriveRaw):
     def __init__(self, scenario, checkpoint, audit_dir, score_config, score_checkpoint, score_hashes,
-                 post_mode=0):
+                 post_mode=0, verify_convolutions=False):
         super().__init__(scenario, checkpoint, audit_dir, post_mode)
+        self._verify_convolutions = verify_convolutions
         self._score_files = score_config, score_checkpoint, tuple(score_hashes)
 
     def name(self):
@@ -138,6 +141,9 @@ class FlowDriveScore(FlowDriveRaw):
             if tuple(scene.shape) != (1, 107, 192) or tuple(route.shape) != (1, 192):
                 raise ValueError("Unexpected frozen DP context")
             final, trace = refine(native, self._branch, self._args.state_normalizer, scene, route)
+            if self._iteration == 0 and self._verify_convolutions:
+                verify(refine, native, self._branch, self._args.state_normalizer, scene, route,
+                       trace["speed_gated"], self._audit_dir, self._token)
         states = outputs_to_trajectory(final, current_input.history.ego_states,
                                        self._future_horizon, self._step_interval)
         trajectory = InterpolatedTrajectory(trajectory=states)
@@ -148,7 +154,7 @@ class FlowDriveScore(FlowDriveRaw):
             row = dict(token=self._token, checkpoint_blob=BLOB, seed=self._master_seed,
                        steps=len(self._planner.noise_scheduler.timesteps), post_mode=0, poses=40,
                        states=len(times), xy_yaw_sha256=digest(native), final_sha256=digest(final),
-                       score_hashes=self._score_files[2], score_steps=trace["completed_steps"],
+                       score_conv="dilated_cudnn_fp32_v1", score_hashes=self._score_files[2], score_steps=trace["completed_steps"],
                        gated=trace["speed_gated"], speed_mps=trace["initial_planned_speed_mps"][0])
             (self._audit_dir / f"{self._token}.json").write_text(json.dumps(row, allow_nan=False)+"\n")
         self._skipped += int(trace["speed_gated"])
