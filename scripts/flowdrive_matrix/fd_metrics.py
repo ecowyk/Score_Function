@@ -55,10 +55,10 @@ def _mean(details, key):
     return math.fsum(_number(row, key) for row in details.values()) / len(details)
 
 
-def evaluate(run: Path, mode: str, tokens: list[str], planner: str) -> dict:
+def evaluate(run: Path, mode: str, tokens: list[str], planner: str, *, allowed=PLANNERS) -> dict:
     """Validate full runner, aggregate and requested cohort identities. Reject partial runs."""
     _require(mode in CHALLENGE, f"Invalid mode {mode!r}")
-    _require(planner in PLANNERS, f"Invalid planner {planner!r}")
+    _require(planner in allowed, f"Invalid planner {planner!r}")
     n = len(tokens)
     _require(n > 0 and all(isinstance(t, str) and t.strip() for t in tokens)
              and len(set(tokens)) == n, "Expected a nonempty collection of distinct scenario tokens")
@@ -114,9 +114,9 @@ def _check_result(result, planner):
     return keys
 
 
-def paired(k0: dict, k20: dict, csv_path: Path) -> dict:
+def paired(k0: dict, k20: dict, csv_path: Path, *, planners=PLANNERS) -> dict:
     """Write one CSV row per matched log/token. All deltas are K20 minus K0 in points."""
-    return _paired(k0, k20, csv_path, PLANNERS[0], "k0", "k20")
+    return _paired(k0, k20, csv_path, planners[0], "k0", "k20", planners[1])
 
 
 def paired_gates(ungated, gated, csv_path):
@@ -124,9 +124,9 @@ def paired_gates(ungated, gated, csv_path):
     return _paired(ungated, gated, csv_path, PLANNERS[1], "ungated", "gated")
 
 
-def _paired(left, right, csv_path, left_planner, a_name, b_name):
+def _paired(left, right, csv_path, left_planner, a_name, b_name, right_planner=PLANNERS[1]):
     keys = _check_result(left, left_planner)
-    _require(keys == _check_result(right, PLANNERS[1]) and left["mode"] == right["mode"],
+    _require(keys == _check_result(right, right_planner) and left["mode"] == right["mode"],
              "Both runs must have identical modes and log/token pairs")
     summary = {a_name: left["score"], b_name: right["score"]}
     summary.update(delta=right["score"] - left["score"],
