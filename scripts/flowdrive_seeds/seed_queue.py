@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import fcntl
 import hashlib
-import json
 import os
 from pathlib import Path
 import socket
@@ -122,6 +121,17 @@ def source_hash():
     return h.hexdigest()
 
 
+def inherited_budget(previous):
+    """Keep a lower explicit cap too, even when the node now advertises more CPUs."""
+    per_gpu = {1.0: 1, 0.5: 2, 0.25: 4, 0.125: 8}.get(previous.get("gpu"))
+    require(per_gpu and type(previous.get("threads")) is int, "Invalid original worker allocation")
+    threads = previous["threads"]
+    budget = m.resources(8, per_gpu, min(threads, m.cpu_cap(threads)))
+    require(budget == previous, f"Resource mismatch: old {previous}, now {budget}. "
+            "Use the same node and CPU allocation.")
+    return budget
+
+
 def prepare(a, root, state, prior):
     a.gpus = prior["gpus"]
     ids = a.gpus.split(",")
@@ -130,9 +140,7 @@ def prepare(a, root, state, prior):
     a.checkpoint = Path(prior["inputs"]["assets"]["checkpoint"])
     ema = original.handoff(a)
     entry, test, _ = m.raw.configure(a)
-    budget = m.resources(8, 8, m.cpu_cap(120))
-    require(budget == prior["budget"], f"Resource mismatch: old {prior['budget']}, now {budget}. "
-            "Use the same node and CPU allocation.")
+    budget = inherited_budget(prior["budget"])
     update(root, state, state="running", job="checking existing 12 K20 receipts", gpus=a.gpus, budget=budget)
     print("Ray limits", budget, "gpus", a.gpus)
     assets = m.assets_for(a, test)

@@ -1,5 +1,4 @@
 """CPU check of original per-frame seeding and upstream noise, without importing the simulator."""
-import importlib
 import sys
 from pathlib import Path
 from types import SimpleNamespace as Obj

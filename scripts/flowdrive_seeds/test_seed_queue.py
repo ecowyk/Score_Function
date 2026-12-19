@@ -83,6 +83,14 @@ class SeedQueueTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             q.run(self.a, self.root)
 
+    def test_keep_actual_gpu_and_cpu_limits(self):
+        for per_gpu, threads in [(8, 120), (8, 96), (4, 100), (1, 16)]:
+            original = q.m.resources(8, per_gpu, threads)
+            self.assertEqual(q.inherited_budget(original), original)
+        with patch.object(q.m, "cpu_cap", return_value=64):
+            with self.assertRaisesRegex(ValueError, "Resource mismatch"):
+                q.inherited_budget(q.m.resources(8, 8, 120))
+
     def test_gate_barrier_and_all_five_masters(self):
         before = {p: p.stat().st_mtime_ns for p in self.base.grid.rglob("*")}
         self.launch()
