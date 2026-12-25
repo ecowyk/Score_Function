@@ -1,5 +1,13 @@
 # 实验结果、协议和解释边界
 
+## 2026-12-26 补录
+
+[最新成绩、统计和分批索引](results_20261226/README.md)收录 DP 六格、FlowDrive 4s 已取得的四格多 seed 数据、NAVSIM 两套编码器的九组配对，以及 SimWAM-IL 和 AUGUSTUS-SFT 各五个采样 seed。来源与精度见 [SOURCES.md](SOURCES.md)。[EXPERIMENTS.csv](EXPERIMENTS.csv) 新增 177 行分数，按 `D26_` 前缀筛选。每行是单项得分，配对增益请读原始宽表的 Δ 列。
+
+[历史台账](results_20261226/historical/README.md)另存早期 σ、K、γ、门控、不同规划器、Toy 与其他诊断。旧表中的跨 seed 拼接、近似值和待核实项不加入多 seed 汇总。
+
+## 2026-11-02 历史索引
+
 整理日期：2026-11-02。下表是**历史报告的结果索引**，不是本次从服务器重新核算的最终论文表。所有得分均为0–100分制；“提升”是分数点差值。原始路径、seed或权重未取得时保留未知，不猜填。
 
 NAVSIM 的九组配对结果和 DD 的 best/final 对照见 [R2m navtest 实验（2026-12-02）](navsim_r2m/README.md)。

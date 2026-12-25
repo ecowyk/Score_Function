@@ -1,0 +1,7 @@
+planner,cell,k0_paper_2dp,k20_on,k20_off
+FlowDrive-4s,hard_NR,77.86,79.2293,78.7992
+FlowDrive-4s,hard_R,73.09,74.2722,72.0304
+FlowDrive-4s,random_NR,91.02,90.9957,91.4059
+FlowDrive-4s,random_R,87.28,87.8697,86.8891
+FlowDrive-4s,val_NR,91.21,91.5419,91.5177
+FlowDrive-4s,val_R,85.37,85.5974,85.2216

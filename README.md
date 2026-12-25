@@ -1,5 +1,7 @@
 # Score Function
 
+**[2026-12-26 实验总表](docs/handoff/results_20261226/README.md)** 收录 nuPlan 多 seed 门控对照、NAVSIM FlowR2A 与 ChainFlow 结果、消融配置及分批历史记录。
+
 ## 科研项目与多 agent 交接
 
 新参与科研的 agent 请先阅读 **[项目交接入口](docs/handoff/START_HERE.md)**。其中包含研究定位、当前方法、已报告实验、运行进度快照、分支映射和协作约定。根目录 [AGENTS.md](AGENTS.md) 给出接手规则；实时服务器状态仍以运行日志和回执为准。

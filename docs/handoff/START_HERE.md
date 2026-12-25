@@ -1,5 +1,7 @@
 # Score Function 科研项目交接入口
 
+**最新数据索引已于 2026-12-26 更新。** 先查 [实验汇总及逐 seed CSV](results_20261226/README.md)、[消融配置与进度](results_20261226/protocols.md)和[历史批次](results_20261226/historical/README.md)。当前 NAVSIM 使用冻结的 FlowR2A 条件，12 月 2 日的 ChainFlow 结果保留为对照。nuPlan 需区分早期 Flow Planner 和后续 FlowDrive 4s。下文为早期交接背景。
+
 **nuPlan 快照整理于 2026-11-02，NAVSIM R2m 更新于 2026-12-02。** 目标读者是第一次接手项目、看不到原始聊天记录的研究或工程 agent。
 
 NAVSIM 的 R2m 训练配置、checkpoint 和九个 planner 的结果见 [R2m 训练与跨 planner 评测](navsim_r2m/README.md)。

@@ -1,0 +1,5 @@
+window,requested_sample_s,task,avg_loader_processes,running_or_runnable_pct,uninterruptible_pct,sleeping_pct,buffered_read_observations,cgroup_mean_cpu_cores,mount_nfs_reads_per_s
+nfs,36,CNN,16.0,13.2,86.0,0.7,234,14.8,3743.1
+nfs,36,Transformer,16.0,21.7,77.6,0.7,211,14.8,3743.1
+local80,60,CNN,16.0,84.0,0.0,16.0,0,113.1,1.2
+local80,60,Transformer,16.0,80.6,0.0,19.4,0,113.1,1.2

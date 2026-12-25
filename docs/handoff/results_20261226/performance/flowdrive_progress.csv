@@ -1,0 +1,4 @@
+queue,beijing_time,concurrency,cell,sampler_seed,arm,verified_of_90,gated_of_30,ungated_of_30,started,written,total,recent_scenes_per_min,eta_min
+fast80,,80,val_NR,10520,k0,42,21,0,733,654,1118,18.72,24.8
+local80,2026-12-26T00:28:57+08:00,80,val_NR,10520,gated,43,21,0,108,30,1118,8.75,124.4
+local80,2026-12-26T00:29:58+08:00,80,val_NR,10520,gated,43,21,0,131,55,1118,13.30,79.9

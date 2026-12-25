@@ -1,0 +1,7 @@
+run,first,second,parameters_bitwise_equal,delta_val_raw_second_minus_first,throughput_second_over_first
+1,C,D,False,+5.51e-11,1.31
+1,E,F,False,-2.36e-10,1.00
+2,E,F,False,-1.59e-10,1.00
+2,G,J,False,+4.88e-10,1.00
+2,H,K,False,-3e-10,1.00
+2,I,L,False,+2.36e-10,1.00

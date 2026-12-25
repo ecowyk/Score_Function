@@ -69,3 +69,20 @@ Flow官方来源：[DiffusionAD/Flow-Planner](https://github.com/DiffusionAD/Flo
 ## 本包明确没有覆盖
 
 完整服务器实时状态、大权重与原始数据、所有历史聊天逐字稿、完整文献综述、每轮训练的全量配置和结果parquet。现有材料不足以补全的内容已集中在[STATUS.md](STATUS.md)。此包的用途是让agent理解现有工作并知道如何补证，不是假定已拥有整个服务器的镜像。
+
+## 2026-12-26 补录来源
+
+[新一批成绩](results_20261226/README.md)按原始显示精度录入。以下编号用于 [EXPERIMENTS.csv](EXPERIMENTS.csv) 的 `source_id`。条数按端点计，区别于独立运行次数。
+
+| 编号 | 来源与边界 | 行数 |
+| --- | --- | ---: |
+| U26A | 12 月 25 日九组汇总 `all9.csv` 的终端表，K0、FlowR2A K20 和 ChainFlow K20。旧端点与[既有 R2m 表](navsim_r2m/README.md)逐项核对。未补填原生 seed | 27 |
+| U26B | SimWAM-IL 与 AUGUSTUS-SFT 各五个采样 seed 的完成表，逐 seed 生成和配对数均为 12,146 | 20 |
+| U26C | Diffusion Planner 的历史 K0、有门控 K20 与补跑无门控 K20 完成表，六格各五个 seed | 90 |
+| U26D | FlowDrive 4s 逐 seed 状态表和后续作业日志。四格各五个 seed 的 K0 与 ON。random_R / 40520 以已给出分数的作业日志为准 | 40 |
+
+训练和采样定义取配套脚本，包括时序结构实现、双卡训练器、FlowR2A 配对脚本、五 seed 原生采样器、WSD6 及 FlowDrive 队列。公开版本参照 [FlowR2A](https://github.com/ecowyk/Score_Function/commit/991f7822b488c30e6263429f5fb867c25b67fd2f) 和 [FlowDrive](https://github.com/ecowyk/Score_Function/commit/4a6e57023cacf184b18a13768163f7f19d852158)。这些是实现参考，未逐项确认服务器运行时的完整源码与权重摘要。
+
+[历史补录](results_20261226/historical/README.md)取自 12 月 2 日总台账、3 日技术交接、5 日 Reactive γ 记录、9 日分支审查，以及 22–24 日的评测表和旧汇总。WSD6 的两位小数 OFF 仅供追溯。[性能表](results_20261226/performance/README.md)源于 24–26 日运行日志。历史运行状态只对应记录时点。
+
+本次核对 CSV 列数与唯一标识、分数差、seed 数量和摘要统计。未重新训练、重跑闭环或校验服务器原始轨迹。公开记录省略节点标识、内部路径和逐场景文件。
