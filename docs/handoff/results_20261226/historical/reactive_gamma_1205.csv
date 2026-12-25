@@ -1,0 +1,13 @@
+planner,cell,seed,K,sigma,gamma,k20_minus_k0
+Diffusion Planner,hard_R,20260922,20,0.1,0.1,-0.6393
+Diffusion Planner,hard_R,20260922,20,0.1,0.05,-0.1519
+Diffusion Planner,hard_R,20260922,20,0.1,0.025,-0.1072
+Flow Planner,hard_R,20260922,20,0.1,0.1,-0.3654
+Flow Planner,hard_R,20260922,20,0.1,0.05,-0.9106
+Flow Planner,hard_R,20260922,20,0.1,0.025,-1.6074
+Diffusion Planner,random_R,20260922,20,0.1,0.1,+0.5076
+Diffusion Planner,random_R,20260922,20,0.1,0.05,+0.3216
+Diffusion Planner,random_R,20260922,20,0.1,0.025,+0.8786
+Flow Planner,random_R,20260922,20,0.1,0.1,-0.4422
+Flow Planner,random_R,20260922,20,0.1,0.05,+0.9953
+Flow Planner,random_R,20260922,20,0.1,0.025,+1.4627

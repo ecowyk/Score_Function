@@ -1,0 +1,37 @@
+planner,cell,k0_reported,k20_on_reported,k20_off_approx,off_source
+Plan-R1 IL,hard_NR,72.1496,74.6140,75.36,prior_summary_2dp
+Plan-R1 IL,hard_R,64.4643,68.7644,68.83,prior_summary_2dp
+Plan-R1 IL,random_NR,85.8129,89.1400,89.49,prior_summary_2dp
+Plan-R1 IL,random_R,83.1777,84.1950,83.58,prior_summary_2dp
+Plan-R1 IL,val_NR,85.4773,88.0474,88.91,prior_summary_2dp
+Plan-R1 IL,val_R,81.0086,82.9388,82.12,prior_summary_2dp
+UrbanDriver,hard_NR,43.8898,56.8137,57.41,prior_summary_2dp
+UrbanDriver,hard_R,42.2640,56.1098,54.86,prior_summary_2dp
+UrbanDriver,random_NR,51.8326,67.1947,69.08,prior_summary_2dp
+UrbanDriver,random_R,52.3450,68.2965,67.65,prior_summary_2dp
+UrbanDriver,val_NR,53.0540,65.9464,68.12,prior_summary_2dp
+UrbanDriver,val_R,50.4150,64.7242,65.76,prior_summary_2dp
+PlanTF E24,hard_NR,69.4599,74.9086,77.46,prior_summary_2dp
+PlanTF E24,hard_R,59.9886,61.8029,63.35,prior_summary_2dp
+PlanTF E24,random_NR,82.1727,88.1231,90.19,prior_summary_2dp
+PlanTF E24,random_R,78.9562,82.1132,83.18,prior_summary_2dp
+PlanTF E24,val_NR,82.5281,88.9393,89.39,prior_summary_2dp
+PlanTF E24,val_R,77.2441,80.2888,80.19,prior_summary_2dp
+PDM-Open,hard_NR,33.5111,40.1409,53.42,prior_summary_2dp
+PDM-Open,hard_R,35.8299,47.9010,48.09,prior_summary_2dp
+PDM-Open,random_NR,52.8059,59.6850,72.24,prior_summary_2dp
+PDM-Open,random_R,57.2321,69.4383,70.22,prior_summary_2dp
+PDM-Open,val_NR,50.2428,60.0528,72.35,prior_summary_2dp
+PDM-Open,val_R,54.2458,65.4288,66.30,prior_summary_2dp
+PLUTO w/o refine,hard_NR,73.6199,77.4347,76.59,prior_summary_2dp
+PLUTO w/o refine,hard_R,58.7973,62.2831,65.46,prior_summary_2dp
+PLUTO w/o refine,random_NR,90.8333,91.1028,91.45,prior_summary_2dp
+PLUTO w/o refine,random_R,78.5409,79.9077,81.30,prior_summary_2dp
+PLUTO w/o refine,val_NR,88.9872,90.3166,90.08,prior_summary_2dp
+PLUTO w/o refine,val_R,77.9988,78.8277,78.76,prior_summary_2dp
+GameFormer w/o refine,hard_NR,6.6610,19.6451,27.89,prior_summary_2dp
+GameFormer w/o refine,hard_R,7.3303,26.5343,25.69,prior_summary_2dp
+GameFormer w/o refine,random_NR,9.5034,22.5722,33.85,prior_summary_2dp
+GameFormer w/o refine,random_R,8.4161,28.7420,36.56,prior_summary_2dp
+GameFormer w/o refine,val_NR,11.2206,23.8506,,missing
+GameFormer w/o refine,val_R,9.0494,29.2014,,missing

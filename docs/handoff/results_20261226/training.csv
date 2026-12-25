@@ -1,0 +1,13 @@
+benchmark,tag,architecture,sigma,score_params,seed,global_batch,world_size,microbatch,accum,updates_per_epoch,planned_epochs,planned_updates,state_at_snapshot,reported_step,step_timestamp_beijing
+nuPlan,S025,Hybrid,0.025,1832068,20260924,4096,2,2048,1,231,1208,279048,main_running,10934,2026-12-26T00:29:58+08:00
+nuPlan,S05,Hybrid,0.05,1832068,20260924,4096,2,2048,1,231,1208,279048,main_running,10934,2026-12-26T00:29:58+08:00
+nuPlan,S20,Hybrid,0.2,1832068,20260924,4096,2,2048,1,231,1208,279048,main_running,10934,2026-12-26T00:29:58+08:00
+nuPlan,CNN,CNN,0.1,1831108,20260924,4096,2,2048,1,231,1208,279048,main_running,8039,2026-12-26T00:29:58+08:00
+nuPlan,Transformer,Transformer,0.1,1833988,20260924,4096,2,2048,1,231,1208,279048,main_running,8028,2026-12-26T00:29:58+08:00
+NAVSIM,FlowR2A_R2m,Hybrid,0.1,1917444,20260922,512,1,32,16,166,100,16600,reported_complete,,
+NAVSIM,S025,Hybrid,0.025,1917444,20260922,512,1,512,1,166,100,16600,planned,,
+NAVSIM,S05,Hybrid,0.05,1917444,20260922,512,1,512,1,166,100,16600,planned,,
+NAVSIM,S10,Hybrid,0.1,1917444,20260922,512,1,512,1,166,100,16600,planned,,
+NAVSIM,S20,Hybrid,0.2,1917444,20260922,512,1,512,1,166,100,16600,planned,,
+NAVSIM,CNN,CNN,0.1,1916484,20260922,512,1,512,1,166,100,16600,planned,,
+NAVSIM,Transformer,Transformer,0.1,1919364,20260922,512,1,512,1,166,100,16600,planned,,

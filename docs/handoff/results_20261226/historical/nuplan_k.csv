@@ -1,0 +1,11 @@
+split,mode,planner,seed,gamma,sigma,k0,k5,k10,k20,k50,k100,k100_status
+test14-hard,NR,Diffusion Planner,20260920,0.1,0.1,75.5216,76.2208,76.3376,77.1190,76.5476,76.0258,complete
+test14-hard,NR,Diffusion Planner,20260921,0.1,0.1,75.2859,76.4804,76.1832,76.7980,76.0210,75.8130,complete
+test14-hard,NR,Diffusion Planner,20260922,0.1,0.1,75.3152,76.4444,76.9997,77.2965,76.1044,76.3279,complete
+test14-hard,NR,Diffusion Planner,20260923,0.1,0.1,75.2429,76.3289,76.5322,76.4065,76.0748,75.6608,complete
+test14-hard,NR,Diffusion Planner,20260924,0.1,0.1,75.3504,76.1753,76.6322,77.1802,76.0593,75.8885,complete
+test14,NR,Diffusion Planner,20260920,0.1,0.1,88.7801,90.3077,90.0177,90.1049,90.3498,,running
+test14,NR,Diffusion Planner,20260921,0.1,0.1,89.0853,89.2797,89.7778,90.1995,90.8115,,pending
+test14,NR,Diffusion Planner,20260922,0.1,0.1,89.2111,90.0255,90.2238,90.2874,90.2813,,pending
+test14,NR,Diffusion Planner,20260923,0.1,0.1,89.6168,89.7529,89.8931,90.6035,89.6169,,pending
+test14,NR,Diffusion Planner,20260924,0.1,0.1,88.7790,89.8466,89.6798,90.2644,89.4867,,pending

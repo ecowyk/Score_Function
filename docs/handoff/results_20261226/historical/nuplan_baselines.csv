@@ -1,0 +1,49 @@
+split,mode,planner,k0,k20,delta_reported,delta,status,seed_k0,seed_k20,rounding
+test14-hard,NR,Diffusion Planner,75.3152,77.2965,+1.9813,+1.9813,reported,,,0
+test14-hard,NR,Flow Planner,73.4474,74.9508,+1.5034,+1.5034,reported,,,0
+test14-hard,NR,UrbanDriver,43.8898,57.0641,+13.1743,+13.1743,reported,,,0
+test14-hard,NR,PlanTF (epoch 17),66.3397,76.2156,+9.8759,+9.8759,reported,,,0
+test14-hard,NR,PlanTF (epoch 24),69.4599,77.5052,+8.0453,+8.0453,reported,,,0
+test14-hard,NR,PDM-Open,33.5111,49.6967,+16.1856,+16.1856,reported,,,0
+test14-hard,NR,GC-PGP,46.7213,43.4881,-3.2332,-3.2332,archive_only,,,0
+test14-hard,NR,PLUTO (w/o refine),73.6198,76.9245,+3.3047,+3.3047,reported,,,0
+test14,NR,Diffusion Planner,88.7790,90.6035,+1.8245,,invalid_cross_seed,20260924,20260923,0
+test14,NR,Flow Planner,87.1852,87.4049,+0.2197,+0.2197,reported,,,0
+test14,NR,UrbanDriver,51.8326,68.5021,+16.6695,+16.6695,reported,,,0
+test14,NR,PlanTF (epoch 17),82.3266,88.4898,+6.1632,+6.1632,reported,,,0
+test14,NR,PlanTF (epoch 24),82.1727,89.5345,+7.3618,+7.3618,reported,,,0
+test14,NR,PDM-Open,52.8059,69.5094,+16.7035,+16.7035,reported,,,0
+test14,NR,GC-PGP,60.0487,56.4233,-3.6254,-3.6254,archive_only,,,0
+test14,NR,PLUTO (w/o refine),90.8333,92.5307,+1.6974,+1.6974,reported,,,0
+val14,NR,Diffusion Planner,89.3719,90.2533,+0.8814,+0.8814,reported,,,0
+val14,NR,Flow Planner,87.6915,88.8268,+1.1353,+1.1353,reported,,,0
+val14,NR,UrbanDriver,53.0540,67.6261,+14.5721,+14.5721,reported,,,0
+val14,NR,PlanTF (epoch 17),81.6991,87.8713,+6.1722,+6.1722,reported,,,0
+val14,NR,PlanTF (epoch 24),82.5281,89.0876,+6.5595,+6.5595,reported,,,0
+val14,NR,PDM-Open,50.2428,70.8680,+20.6252,+20.6252,reported,,,0
+val14,NR,GC-PGP,58.2787,59.7077,+1.4290,+1.4290,archive_only,,,0
+val14,NR,PLUTO (w/o refine),88.9872,89.5197,+0.5325,+0.5325,reported,,,0
+test14-hard,R,Diffusion Planner,68.9618,68.3225,-0.6393,-0.6393,reported,,,0
+test14-hard,R,Flow Planner,68.2937,67.9283,-0.3654,-0.3654,reported,,,0
+test14-hard,R,UrbanDriver,42.2640,53.5981,+11.3341,+11.3341,reported,,,0
+test14-hard,R,PlanTF (epoch 17),62.0192,64.2698,+2.2505,+2.2505,reported,,,1
+test14-hard,R,PlanTF (epoch 24),59.9886,63.1128,+3.1241,+3.1241,reported,,,1
+test14-hard,R,PDM-Open,35.8299,47.3925,+11.5626,+11.5626,reported,,,0
+test14-hard,R,GC-PGP,43.1962,37.6597,-5.5364,-5.5364,archive_only,,,1
+test14-hard,R,PLUTO (w/o refine),58.7973,63.9909,+5.1936,+5.1936,reported,,,0
+test14-random,R,Diffusion Planner,83.2410,83.7486,+0.5076,+0.5076,reported,,,0
+test14-random,R,Flow Planner,83.4872,83.0449,-0.4422,-0.4422,reported,,,1
+test14-random,R,UrbanDriver,52.3450,67.1533,+14.8083,+14.8083,reported,,,0
+test14-random,R,PlanTF (epoch 17),79.7962,83.5182,+3.7220,+3.7220,reported,,,0
+test14-random,R,PlanTF (epoch 24),78.9562,81.9845,+3.0283,+3.0283,reported,,,0
+test14-random,R,PDM-Open,57.2321,68.7107,+11.4786,+11.4786,reported,,,0
+test14-random,R,GC-PGP,55.5334,50.8274,-4.7060,-4.7060,archive_only,,,0
+test14-random,R,PLUTO (w/o refine),78.5409,80.8906,+2.3497,+2.3497,reported,,,0
+val14,R,Diffusion Planner,82.8089,82.8728,+0.0640,+0.0640,reported,,,1
+val14,R,Flow Planner,81.5160,82.8623,+1.3463,+1.3463,reported,,,0
+val14,R,UrbanDriver,50.4150,64.6361,+14.2210,+14.2210,reported,,,1
+val14,R,PlanTF (epoch 17),78.7108,81.4096,+2.6989,+2.6989,reported,,,1
+val14,R,PlanTF (epoch 24),77.2441,80.3820,+3.1379,+3.1379,reported,,,0
+val14,R,PDM-Open,54.2458,66.8824,+12.6366,+12.6366,reported,,,0
+val14,R,GC-PGP,55.2593,53.1449,-2.1144,-2.1144,archive_only,,,0
+val14,R,PLUTO (w/o refine),77.9988,79.6790,+1.6801,+1.6801,reported,,,1

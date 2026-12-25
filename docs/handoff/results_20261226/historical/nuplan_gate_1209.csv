@@ -1,0 +1,13 @@
+split,mode,planner,seed,scenes_reported,k0,k20_on,on_minus_k0,k20_off,on_minus_off
+val14,R,Diffusion Planner,20260922,,82.8089,83.3342,+0.5253,,
+val14,R,Flow Planner,20260922,,81.5160,82.9285,+1.4125,,
+val14,NR,Diffusion Planner,20260922,,89.3719,89.8145,+0.4426,,
+val14,NR,Flow Planner,20260922,,87.6915,88.4877,+0.7962,,
+test14-hard,R,Diffusion Planner,20260922,272,68.9618,70.1269,+1.1651,69.8511,+0.2758
+test14-hard,R,Flow Planner,20260922,272,68.2937,68.6434,+0.3497,68.0551,+0.5883
+test14-hard,NR,Diffusion Planner,20260922,,75.3152,76.9619,+1.6467,,
+test14-hard,NR,Flow Planner,20260922,,73.4474,76.1454,+2.6980,,
+test14-random,R,Diffusion Planner,20260922,261,83.2410,84.9655,+1.7245,83.9287,+1.0368
+test14-random,R,Flow Planner,20260922,261,83.4872,83.5264,+0.0392,82.5630,+0.9634
+test14-random,NR,Diffusion Planner,20260922,,89.2111,89.4822,+0.2711,,
+test14-random,NR,Flow Planner,20260922,,87.1852,86.5997,-0.5855,,

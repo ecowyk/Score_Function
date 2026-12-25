@@ -1,0 +1,9 @@
+planner,k0,k20,delta_reported,delta,status,rounding
+DiffusionDrive,88.0094,89.1450,+1.1356,+1.1356,batch_unverified,0
+UniAD,,,,,missing,
+TransFuser,83.4045,88.1415,+4.7370,+4.7370,reported,0
+TrajDiff,88.6378,89.4017,+0.7639,+0.7639,reported,0
+DRAMA,,,,,missing,
+LTF,84.1472,87.8142,+3.6670,+3.6670,reported,0
+DriveVLA-W0 (FM),87.0142,89.0031,+1.9888,+1.9888,reported,1
+ReCogDrive (IL),86.0240,88.2676,+2.2145,+2.2436,corrected,0

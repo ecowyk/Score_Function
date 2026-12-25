@@ -1,0 +1,199 @@
+record_id,benchmark,split,challenge,planner,baseline_checkpoint,refiner,score_checkpoint,score_epoch,seed,K,gamma,sigma,flow_cfg,score_100,expected_scenarios,completed_scenarios,pair_id,reported_state,evidence_level,source_id,code_commit,run_path,notes
+G00,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,,,,,0,,,,75.5216,,,G_sigma_1014,complete,user_reported,U02,,,
+G01,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,S05-G,,529,,20,0.1,0.05,,76.9929,,,G_sigma_1014,complete,user_reported,U02,,,
+G02,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,S05-G_plus100,,629,,20,0.1,0.05,,76.7071,,,G_sigma_1014,complete,user_reported,U02,,,
+G03,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,S10-G,,529,,20,0.1,0.1,,77.1190,,,G_sigma_1014,complete,user_reported,U02,,,
+B010,nuPlan,test14-hard_NR,NR,UrbanDriver,,,,,,0,,,,43.8898,,,hard_NR_UrbanDriver_reported,complete,user_reported,U04,,,Seed/checkpoint/run metadata not retrieved; do not infer from later defaults.
+B011,nuPlan,test14-hard_NR,NR,UrbanDriver,,S10-G,,529,,20,0.1,0.1,,57.0641,,,hard_NR_UrbanDriver_reported,complete,user_reported,U04,,,Seed/checkpoint/run metadata not retrieved; do not infer from later defaults.
+B020,nuPlan,test14-hard_NR,NR,PlanTF_epoch17,,,,,,0,,,,66.3397,,,hard_NR_PlanTF_epoch17_reported,complete,user_reported,U04,,,Seed/checkpoint/run metadata not retrieved; do not infer from later defaults.
+B021,nuPlan,test14-hard_NR,NR,PlanTF_epoch17,,S10-G,,529,,20,0.1,0.1,,76.2156,,,hard_NR_PlanTF_epoch17_reported,complete,user_reported,U04,,,Seed/checkpoint/run metadata not retrieved; do not infer from later defaults.
+B030,nuPlan,test14-hard_NR,NR,PlanTF_epoch24,,,,,,0,,,,69.4599,,,hard_NR_PlanTF_epoch24_reported,complete,user_reported,U04,,,Seed/checkpoint/run metadata not retrieved; do not infer from later defaults.
+B031,nuPlan,test14-hard_NR,NR,PlanTF_epoch24,,S10-G,,529,,20,0.1,0.1,,77.5052,,,hard_NR_PlanTF_epoch24_reported,complete,user_reported,U04,,,Seed/checkpoint/run metadata not retrieved; do not infer from later defaults.
+B040,nuPlan,test14-hard_NR,NR,PDM-Open,,,,,,0,,,,33.5111,,,hard_NR_PDM-Open_reported,complete,user_reported,U04,,,Seed/checkpoint/run metadata not retrieved; do not infer from later defaults.
+B041,nuPlan,test14-hard_NR,NR,PDM-Open,,S10-G,,529,,20,0.1,0.1,,49.6967,,,hard_NR_PDM-Open_reported,complete,user_reported,U04,,,Seed/checkpoint/run metadata not retrieved; do not infer from later defaults.
+B050,nuPlan,test14-hard_NR,NR,GC-PGP,,,,,,0,,,,46.7213,,,hard_NR_GC-PGP_reported,complete,user_reported,U04,,,Seed/checkpoint/run metadata not retrieved; do not infer from later defaults.
+B051,nuPlan,test14-hard_NR,NR,GC-PGP,,S10-G,,529,,20,0.1,0.1,,43.4881,,,hard_NR_GC-PGP_reported,complete,user_reported,U04,,,Seed/checkpoint/run metadata not retrieved; do not infer from later defaults.
+B060,nuPlan,test14-hard_NR,NR,PLUTO_wo_refine,,,,,,0,,,,73.6199,,,hard_NR_PLUTO_wo_refine_reported,complete,user_reported,U04,,,"Seed/checkpoint/run metadata not retrieved; do not infer from later defaults. Reported improved=102,worsened=104,tied=66."
+B061,nuPlan,test14-hard_NR,NR,PLUTO_wo_refine,,S10-G,,529,,20,0.1,0.1,,76.9245,,,hard_NR_PLUTO_wo_refine_reported,complete,user_reported,U04,,,"Seed/checkpoint/run metadata not retrieved; do not infer from later defaults. Reported improved=102,worsened=104,tied=66."
+R010,nuPlan,test14-hard_R,R,DiffusionPlanner,,,,,,0,,,,68.9747,,,R01,complete,user_reported,U04,,,
+R011,nuPlan,test14-hard_R,R,DiffusionPlanner,,S10-G,,529,,20,0.1,0.1,,68.6230,,,R01,complete,user_reported,U04,,,
+R020,nuPlan,test14-random_R,R,DiffusionPlanner,,,,,,0,,,,82.9723,,,R02,complete,user_reported,U04,,,
+R021,nuPlan,test14-random_R,R,DiffusionPlanner,,S10-G,,529,,20,0.1,0.1,,83.4659,,,R02,complete,user_reported,U04,,,
+F010,nuPlan,test14-hard_NR,NR,FlowPlanner,,,,,,0,,,1.0,72.8647,272,272,,complete,user_reported,S06,,,Old CFG1.0 run; protocol documentation corroborates; not a paired baseline for CFG1.8 K20.
+D26_DP_hard_NR_20260920_K0,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,,,,20260920,0,,,,75.5216,272,,D26_DP_hard_NR_20260920,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_hard_NR_20260920_ON,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260920,20,,,,77.0488,272,,D26_DP_hard_NR_20260920,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_hard_NR_20260920_OFF,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260920,20,,,,77.2915,272,,D26_DP_hard_NR_20260920,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_hard_NR_20260921_K0,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,,,,20260921,0,,,,75.2859,272,,D26_DP_hard_NR_20260921,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_hard_NR_20260921_ON,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260921,20,,,,77.5235,272,,D26_DP_hard_NR_20260921,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_hard_NR_20260921_OFF,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260921,20,,,,77.3324,272,,D26_DP_hard_NR_20260921,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_hard_NR_20260922_K0,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,,,,20260922,0,,,,75.3152,272,,D26_DP_hard_NR_20260922,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_hard_NR_20260922_ON,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260922,20,,,,77.7446,272,,D26_DP_hard_NR_20260922,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_hard_NR_20260922_OFF,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260922,20,,,,77.8096,272,,D26_DP_hard_NR_20260922,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_hard_NR_20260923_K0,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,,,,20260923,0,,,,75.2429,272,,D26_DP_hard_NR_20260923,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_hard_NR_20260923_ON,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260923,20,,,,77.6013,272,,D26_DP_hard_NR_20260923,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_hard_NR_20260923_OFF,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260923,20,,,,77.2546,272,,D26_DP_hard_NR_20260923,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_hard_NR_20260924_K0,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,,,,20260924,0,,,,75.3504,272,,D26_DP_hard_NR_20260924,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_hard_NR_20260924_ON,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260924,20,,,,77.4013,272,,D26_DP_hard_NR_20260924,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_hard_NR_20260924_OFF,nuPlan,test14-hard_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260924,20,,,,77.2960,272,,D26_DP_hard_NR_20260924,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_hard_R_20260920_K0,nuPlan,test14-hard_R,R,DiffusionPlanner,,,,,20260920,0,,,,68.9747,272,,D26_DP_hard_R_20260920,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_hard_R_20260920_ON,nuPlan,test14-hard_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260920,20,,,,70.7116,272,,D26_DP_hard_R_20260920,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_hard_R_20260920_OFF,nuPlan,test14-hard_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260920,20,,,,70.2248,272,,D26_DP_hard_R_20260920,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_hard_R_20260921_K0,nuPlan,test14-hard_R,R,DiffusionPlanner,,,,,20260921,0,,,,68.9869,272,,D26_DP_hard_R_20260921,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_hard_R_20260921_ON,nuPlan,test14-hard_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260921,20,,,,69.6679,272,,D26_DP_hard_R_20260921,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_hard_R_20260921_OFF,nuPlan,test14-hard_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260921,20,,,,69.8381,272,,D26_DP_hard_R_20260921,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_hard_R_20260922_K0,nuPlan,test14-hard_R,R,DiffusionPlanner,,,,,20260922,0,,,,68.9618,272,,D26_DP_hard_R_20260922,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_hard_R_20260922_ON,nuPlan,test14-hard_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260922,20,,,,69.8925,272,,D26_DP_hard_R_20260922,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_hard_R_20260922_OFF,nuPlan,test14-hard_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260922,20,,,,69.5582,272,,D26_DP_hard_R_20260922,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_hard_R_20260923_K0,nuPlan,test14-hard_R,R,DiffusionPlanner,,,,,20260923,0,,,,69.0622,272,,D26_DP_hard_R_20260923,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_hard_R_20260923_ON,nuPlan,test14-hard_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260923,20,,,,70.3722,272,,D26_DP_hard_R_20260923,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_hard_R_20260923_OFF,nuPlan,test14-hard_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260923,20,,,,69.8457,272,,D26_DP_hard_R_20260923,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_hard_R_20260924_K0,nuPlan,test14-hard_R,R,DiffusionPlanner,,,,,20260924,0,,,,69.8675,272,,D26_DP_hard_R_20260924,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_hard_R_20260924_ON,nuPlan,test14-hard_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260924,20,,,,70.5823,272,,D26_DP_hard_R_20260924,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_hard_R_20260924_OFF,nuPlan,test14-hard_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260924,20,,,,70.0429,272,,D26_DP_hard_R_20260924,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_random_NR_20260920_K0,nuPlan,test14-random_NR,NR,DiffusionPlanner,,,,,20260920,0,,,,88.7801,261,,D26_DP_random_NR_20260920,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_random_NR_20260920_ON,nuPlan,test14-random_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260920,20,,,,90.4905,261,,D26_DP_random_NR_20260920,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_random_NR_20260920_OFF,nuPlan,test14-random_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260920,20,,,,90.3050,261,,D26_DP_random_NR_20260920,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_random_NR_20260921_K0,nuPlan,test14-random_NR,NR,DiffusionPlanner,,,,,20260921,0,,,,89.0853,261,,D26_DP_random_NR_20260921,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_random_NR_20260921_ON,nuPlan,test14-random_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260921,20,,,,90.2499,261,,D26_DP_random_NR_20260921,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_random_NR_20260921_OFF,nuPlan,test14-random_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260921,20,,,,89.9400,261,,D26_DP_random_NR_20260921,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_random_NR_20260922_K0,nuPlan,test14-random_NR,NR,DiffusionPlanner,,,,,20260922,0,,,,89.2111,261,,D26_DP_random_NR_20260922,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_random_NR_20260922_ON,nuPlan,test14-random_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260922,20,,,,90.1139,261,,D26_DP_random_NR_20260922,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_random_NR_20260922_OFF,nuPlan,test14-random_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260922,20,,,,89.7365,261,,D26_DP_random_NR_20260922,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_random_NR_20260923_K0,nuPlan,test14-random_NR,NR,DiffusionPlanner,,,,,20260923,0,,,,89.6168,261,,D26_DP_random_NR_20260923,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_random_NR_20260923_ON,nuPlan,test14-random_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260923,20,,,,90.1585,261,,D26_DP_random_NR_20260923,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_random_NR_20260923_OFF,nuPlan,test14-random_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260923,20,,,,89.5781,261,,D26_DP_random_NR_20260923,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_random_NR_20260924_K0,nuPlan,test14-random_NR,NR,DiffusionPlanner,,,,,20260924,0,,,,88.7790,261,,D26_DP_random_NR_20260924,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_random_NR_20260924_ON,nuPlan,test14-random_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260924,20,,,,89.9256,261,,D26_DP_random_NR_20260924,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_random_NR_20260924_OFF,nuPlan,test14-random_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260924,20,,,,89.9973,261,,D26_DP_random_NR_20260924,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_random_R_20260920_K0,nuPlan,test14-random_R,R,DiffusionPlanner,,,,,20260920,0,,,,82.9723,261,,D26_DP_random_R_20260920,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_random_R_20260920_ON,nuPlan,test14-random_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260920,20,,,,85.2370,261,,D26_DP_random_R_20260920,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_random_R_20260920_OFF,nuPlan,test14-random_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260920,20,,,,84.2748,261,,D26_DP_random_R_20260920,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_random_R_20260921_K0,nuPlan,test14-random_R,R,DiffusionPlanner,,,,,20260921,0,,,,82.5538,261,,D26_DP_random_R_20260921,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_random_R_20260921_ON,nuPlan,test14-random_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260921,20,,,,85.2240,261,,D26_DP_random_R_20260921,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_random_R_20260921_OFF,nuPlan,test14-random_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260921,20,,,,84.1293,261,,D26_DP_random_R_20260921,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_random_R_20260922_K0,nuPlan,test14-random_R,R,DiffusionPlanner,,,,,20260922,0,,,,83.2410,261,,D26_DP_random_R_20260922,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_random_R_20260922_ON,nuPlan,test14-random_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260922,20,,,,85.3698,261,,D26_DP_random_R_20260922,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_random_R_20260922_OFF,nuPlan,test14-random_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260922,20,,,,84.2662,261,,D26_DP_random_R_20260922,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_random_R_20260923_K0,nuPlan,test14-random_R,R,DiffusionPlanner,,,,,20260923,0,,,,82.5047,261,,D26_DP_random_R_20260923,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_random_R_20260923_ON,nuPlan,test14-random_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260923,20,,,,85.2983,261,,D26_DP_random_R_20260923,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_random_R_20260923_OFF,nuPlan,test14-random_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260923,20,,,,84.1890,261,,D26_DP_random_R_20260923,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_random_R_20260924_K0,nuPlan,test14-random_R,R,DiffusionPlanner,,,,,20260924,0,,,,83.2568,261,,D26_DP_random_R_20260924,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_random_R_20260924_ON,nuPlan,test14-random_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260924,20,,,,85.2621,261,,D26_DP_random_R_20260924,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_random_R_20260924_OFF,nuPlan,test14-random_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260924,20,,,,84.2393,261,,D26_DP_random_R_20260924,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_val_NR_20260920_K0,nuPlan,val14_NR,NR,DiffusionPlanner,,,,,20260920,0,,,,89.5598,1118,,D26_DP_val_NR_20260920,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_val_NR_20260920_ON,nuPlan,val14_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260920,20,,,,90.5175,1118,,D26_DP_val_NR_20260920,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_val_NR_20260920_OFF,nuPlan,val14_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260920,20,,,,90.4745,1118,,D26_DP_val_NR_20260920,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_val_NR_20260921_K0,nuPlan,val14_NR,NR,DiffusionPlanner,,,,,20260921,0,,,,89.8443,1118,,D26_DP_val_NR_20260921,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_val_NR_20260921_ON,nuPlan,val14_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260921,20,,,,90.2801,1118,,D26_DP_val_NR_20260921,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_val_NR_20260921_OFF,nuPlan,val14_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260921,20,,,,90.3877,1118,,D26_DP_val_NR_20260921,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_val_NR_20260922_K0,nuPlan,val14_NR,NR,DiffusionPlanner,,,,,20260922,0,,,,89.3719,1118,,D26_DP_val_NR_20260922,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_val_NR_20260922_ON,nuPlan,val14_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260922,20,,,,89.9866,1118,,D26_DP_val_NR_20260922,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_val_NR_20260922_OFF,nuPlan,val14_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260922,20,,,,90.3781,1118,,D26_DP_val_NR_20260922,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_val_NR_20260923_K0,nuPlan,val14_NR,NR,DiffusionPlanner,,,,,20260923,0,,,,89.7122,1118,,D26_DP_val_NR_20260923,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_val_NR_20260923_ON,nuPlan,val14_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260923,20,,,,90.3731,1118,,D26_DP_val_NR_20260923,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_val_NR_20260923_OFF,nuPlan,val14_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260923,20,,,,90.3419,1118,,D26_DP_val_NR_20260923,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_val_NR_20260924_K0,nuPlan,val14_NR,NR,DiffusionPlanner,,,,,20260924,0,,,,89.8108,1118,,D26_DP_val_NR_20260924,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_val_NR_20260924_ON,nuPlan,val14_NR,NR,DiffusionPlanner,,B4096-WSD-ON,,,20260924,20,,,,90.2979,1118,,D26_DP_val_NR_20260924,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_val_NR_20260924_OFF,nuPlan,val14_NR,NR,DiffusionPlanner,,B4096-WSD-OFF,,,20260924,20,,,,90.1991,1118,,D26_DP_val_NR_20260924,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_val_R_20260920_K0,nuPlan,val14_R,R,DiffusionPlanner,,,,,20260920,0,,,,82.8967,1118,,D26_DP_val_R_20260920,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_val_R_20260920_ON,nuPlan,val14_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260920,20,,,,83.2352,1118,,D26_DP_val_R_20260920,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_val_R_20260920_OFF,nuPlan,val14_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260920,20,,,,82.9895,1118,,D26_DP_val_R_20260920,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_val_R_20260921_K0,nuPlan,val14_R,R,DiffusionPlanner,,,,,20260921,0,,,,82.8671,1118,,D26_DP_val_R_20260921,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_val_R_20260921_ON,nuPlan,val14_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260921,20,,,,83.3106,1118,,D26_DP_val_R_20260921,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_val_R_20260921_OFF,nuPlan,val14_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260921,20,,,,83.2502,1118,,D26_DP_val_R_20260921,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_val_R_20260922_K0,nuPlan,val14_R,R,DiffusionPlanner,,,,,20260922,0,,,,82.8089,1118,,D26_DP_val_R_20260922,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_val_R_20260922_ON,nuPlan,val14_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260922,20,,,,83.4376,1118,,D26_DP_val_R_20260922,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_val_R_20260922_OFF,nuPlan,val14_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260922,20,,,,83.0633,1118,,D26_DP_val_R_20260922,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_val_R_20260923_K0,nuPlan,val14_R,R,DiffusionPlanner,,,,,20260923,0,,,,82.8289,1118,,D26_DP_val_R_20260923,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_val_R_20260923_ON,nuPlan,val14_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260923,20,,,,83.2263,1118,,D26_DP_val_R_20260923,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_val_R_20260923_OFF,nuPlan,val14_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260923,20,,,,83.3671,1118,,D26_DP_val_R_20260923,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_DP_val_R_20260924_K0,nuPlan,val14_R,R,DiffusionPlanner,,,,,20260924,0,,,,82.7666,1118,,D26_DP_val_R_20260924,complete,user_reported,U26C,,,sampler seed / status_table / K0
+D26_DP_val_R_20260924_ON,nuPlan,val14_R,R,DiffusionPlanner,,B4096-WSD-ON,,,20260924,20,,,,83.3874,1118,,D26_DP_val_R_20260924,complete,user_reported,U26C,,,sampler seed / status_table / ON
+D26_DP_val_R_20260924_OFF,nuPlan,val14_R,R,DiffusionPlanner,,B4096-WSD-OFF,,,20260924,20,,,,83.2294,1118,,D26_DP_val_R_20260924,complete,user_reported,U26C,,,sampler seed / status_table / OFF
+D26_FD4_random_NR_520_K0,nuPlan,test14-random_NR,NR,FlowDrive-4s,,,,,520,0,,,,91.0227,261,,D26_FD4_random_NR_520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_random_NR_520_ON,nuPlan,test14-random_NR,NR,FlowDrive-4s,,B4096-WSD-ON,,,520,20,,,,90.9957,261,,D26_FD4_random_NR_520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_random_NR_10520_K0,nuPlan,test14-random_NR,NR,FlowDrive-4s,,,,,10520,0,,,,89.6634,261,,D26_FD4_random_NR_10520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_random_NR_10520_ON,nuPlan,test14-random_NR,NR,FlowDrive-4s,,B4096-WSD-ON,,,10520,20,,,,89.7979,261,,D26_FD4_random_NR_10520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_random_NR_20520_K0,nuPlan,test14-random_NR,NR,FlowDrive-4s,,,,,20520,0,,,,90.4887,261,,D26_FD4_random_NR_20520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_random_NR_20520_ON,nuPlan,test14-random_NR,NR,FlowDrive-4s,,B4096-WSD-ON,,,20520,20,,,,91.4945,261,,D26_FD4_random_NR_20520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_random_NR_30520_K0,nuPlan,test14-random_NR,NR,FlowDrive-4s,,,,,30520,0,,,,90.5350,261,,D26_FD4_random_NR_30520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_random_NR_30520_ON,nuPlan,test14-random_NR,NR,FlowDrive-4s,,B4096-WSD-ON,,,30520,20,,,,91.5033,261,,D26_FD4_random_NR_30520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_random_NR_40520_K0,nuPlan,test14-random_NR,NR,FlowDrive-4s,,,,,40520,0,,,,90.9891,261,,D26_FD4_random_NR_40520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_random_NR_40520_ON,nuPlan,test14-random_NR,NR,FlowDrive-4s,,B4096-WSD-ON,,,40520,20,,,,91.5256,261,,D26_FD4_random_NR_40520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_hard_NR_520_K0,nuPlan,test14-hard_NR,NR,FlowDrive-4s,,,,,520,0,,,,77.8614,272,,D26_FD4_hard_NR_520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_hard_NR_520_ON,nuPlan,test14-hard_NR,NR,FlowDrive-4s,,B4096-WSD-ON,,,520,20,,,,79.2293,272,,D26_FD4_hard_NR_520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_hard_NR_10520_K0,nuPlan,test14-hard_NR,NR,FlowDrive-4s,,,,,10520,0,,,,77.0523,272,,D26_FD4_hard_NR_10520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_hard_NR_10520_ON,nuPlan,test14-hard_NR,NR,FlowDrive-4s,,B4096-WSD-ON,,,10520,20,,,,78.2744,272,,D26_FD4_hard_NR_10520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_hard_NR_20520_K0,nuPlan,test14-hard_NR,NR,FlowDrive-4s,,,,,20520,0,,,,77.6686,272,,D26_FD4_hard_NR_20520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_hard_NR_20520_ON,nuPlan,test14-hard_NR,NR,FlowDrive-4s,,B4096-WSD-ON,,,20520,20,,,,77.3204,272,,D26_FD4_hard_NR_20520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_hard_NR_30520_K0,nuPlan,test14-hard_NR,NR,FlowDrive-4s,,,,,30520,0,,,,77.5488,272,,D26_FD4_hard_NR_30520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_hard_NR_30520_ON,nuPlan,test14-hard_NR,NR,FlowDrive-4s,,B4096-WSD-ON,,,30520,20,,,,77.3807,272,,D26_FD4_hard_NR_30520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_hard_NR_40520_K0,nuPlan,test14-hard_NR,NR,FlowDrive-4s,,,,,40520,0,,,,75.9028,272,,D26_FD4_hard_NR_40520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_hard_NR_40520_ON,nuPlan,test14-hard_NR,NR,FlowDrive-4s,,B4096-WSD-ON,,,40520,20,,,,77.0699,272,,D26_FD4_hard_NR_40520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_hard_R_520_K0,nuPlan,test14-hard_R,R,FlowDrive-4s,,,,,520,0,,,,73.0924,272,,D26_FD4_hard_R_520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_hard_R_520_ON,nuPlan,test14-hard_R,R,FlowDrive-4s,,B4096-WSD-ON,,,520,20,,,,74.2722,272,,D26_FD4_hard_R_520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_hard_R_10520_K0,nuPlan,test14-hard_R,R,FlowDrive-4s,,,,,10520,0,,,,73.0046,272,,D26_FD4_hard_R_10520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_hard_R_10520_ON,nuPlan,test14-hard_R,R,FlowDrive-4s,,B4096-WSD-ON,,,10520,20,,,,73.2775,272,,D26_FD4_hard_R_10520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_hard_R_20520_K0,nuPlan,test14-hard_R,R,FlowDrive-4s,,,,,20520,0,,,,73.4759,272,,D26_FD4_hard_R_20520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_hard_R_20520_ON,nuPlan,test14-hard_R,R,FlowDrive-4s,,B4096-WSD-ON,,,20520,20,,,,73.7597,272,,D26_FD4_hard_R_20520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_hard_R_30520_K0,nuPlan,test14-hard_R,R,FlowDrive-4s,,,,,30520,0,,,,73.1531,272,,D26_FD4_hard_R_30520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_hard_R_30520_ON,nuPlan,test14-hard_R,R,FlowDrive-4s,,B4096-WSD-ON,,,30520,20,,,,73.9038,272,,D26_FD4_hard_R_30520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_hard_R_40520_K0,nuPlan,test14-hard_R,R,FlowDrive-4s,,,,,40520,0,,,,72.3390,272,,D26_FD4_hard_R_40520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_hard_R_40520_ON,nuPlan,test14-hard_R,R,FlowDrive-4s,,B4096-WSD-ON,,,40520,20,,,,73.2206,272,,D26_FD4_hard_R_40520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_random_R_520_K0,nuPlan,test14-random_R,R,FlowDrive-4s,,,,,520,0,,,,87.2819,261,,D26_FD4_random_R_520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_random_R_520_ON,nuPlan,test14-random_R,R,FlowDrive-4s,,B4096-WSD-ON,,,520,20,,,,87.8697,261,,D26_FD4_random_R_520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_random_R_10520_K0,nuPlan,test14-random_R,R,FlowDrive-4s,,,,,10520,0,,,,86.3677,261,,D26_FD4_random_R_10520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_random_R_10520_ON,nuPlan,test14-random_R,R,FlowDrive-4s,,B4096-WSD-ON,,,10520,20,,,,88.0040,261,,D26_FD4_random_R_10520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_random_R_20520_K0,nuPlan,test14-random_R,R,FlowDrive-4s,,,,,20520,0,,,,85.3826,261,,D26_FD4_random_R_20520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_random_R_20520_ON,nuPlan,test14-random_R,R,FlowDrive-4s,,B4096-WSD-ON,,,20520,20,,,,87.2006,261,,D26_FD4_random_R_20520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_random_R_30520_K0,nuPlan,test14-random_R,R,FlowDrive-4s,,,,,30520,0,,,,88.0328,261,,D26_FD4_random_R_30520,complete,user_reported,U26D,,,sampler seed / status_table / K0
+D26_FD4_random_R_30520_ON,nuPlan,test14-random_R,R,FlowDrive-4s,,B4096-WSD-ON,,,30520,20,,,,88.6201,261,,D26_FD4_random_R_30520,complete,user_reported,U26D,,,sampler seed / status_table / ON
+D26_FD4_random_R_40520_K0,nuPlan,test14-random_R,R,FlowDrive-4s,,,,,40520,0,,,,85.0790,261,,D26_FD4_random_R_40520,complete,user_reported,U26D,,,sampler seed / job_log / K0
+D26_FD4_random_R_40520_ON,nuPlan,test14-random_R,R,FlowDrive-4s,,B4096-WSD-ON,,,40520,20,,,,87.7969,261,,D26_FD4_random_R_40520,complete,user_reported,U26D,,,sampler seed / job_log / ON
+D26_NAV_DiffusionDrive_single_K0,NAVSIM,navtest,PDMS,DiffusionDrive,,,,,,0,,,,88.0337,12146,12146,D26_NAV_DiffusionDrive_single,complete,user_reported,U26A,,,include
+D26_NAV_DiffusionDrive_single_K20,NAVSIM,navtest,PDMS,DiffusionDrive,,FlowR2A-R2m,final_ema,100,,20,0.1,0.1,,88.8967,12146,12146,D26_NAV_DiffusionDrive_single,complete,user_reported,U26A,,,include
+D26_NAV_DiffusionDrive_single_oldK20,NAVSIM,navtest,PDMS,DiffusionDrive,,ChainFlow-R2m,final_ema,100,,20,,,,89.1450,12146,12146,D26_NAV_DiffusionDrive_single,complete,user_reported,U26A,,,include
+D26_NAV_TrajDiff_single_K0,NAVSIM,navtest,PDMS,TrajDiff,,,,,,0,,,,88.6378,12146,12146,D26_NAV_TrajDiff_single,complete,user_reported,U26A,,,include
+D26_NAV_TrajDiff_single_K20,NAVSIM,navtest,PDMS,TrajDiff,,FlowR2A-R2m,final_ema,100,,20,0.1,0.1,,89.5547,12146,12146,D26_NAV_TrajDiff_single,complete,user_reported,U26A,,,include
+D26_NAV_TrajDiff_single_oldK20,NAVSIM,navtest,PDMS,TrajDiff,,ChainFlow-R2m,final_ema,100,,20,,,,89.4017,12146,12146,D26_NAV_TrajDiff_single,complete,user_reported,U26A,,,include
+D26_NAV_TransFuser_single_K0,NAVSIM,navtest,PDMS,TransFuser,,,,,,0,,,,83.4045,12146,12146,D26_NAV_TransFuser_single,complete,user_reported,U26A,,,include
+D26_NAV_TransFuser_single_K20,NAVSIM,navtest,PDMS,TransFuser,,FlowR2A-R2m,final_ema,100,,20,0.1,0.1,,87.6871,12146,12146,D26_NAV_TransFuser_single,complete,user_reported,U26A,,,include
+D26_NAV_TransFuser_single_oldK20,NAVSIM,navtest,PDMS,TransFuser,,ChainFlow-R2m,final_ema,100,,20,,,,88.1415,12146,12146,D26_NAV_TransFuser_single,complete,user_reported,U26A,,,include
+D26_NAV_LTF_single_K0,NAVSIM,navtest,PDMS,LTF,,,,,,0,,,,84.1472,12146,12146,D26_NAV_LTF_single,complete,user_reported,U26A,,,include
+D26_NAV_LTF_single_K20,NAVSIM,navtest,PDMS,LTF,,FlowR2A-R2m,final_ema,100,,20,0.1,0.1,,87.9400,12146,12146,D26_NAV_LTF_single,complete,user_reported,U26A,,,include
+D26_NAV_LTF_single_oldK20,NAVSIM,navtest,PDMS,LTF,,ChainFlow-R2m,final_ema,100,,20,,,,87.8142,12146,12146,D26_NAV_LTF_single,complete,user_reported,U26A,,,include
+D26_NAV_DriveVLA-W0_single_K0,NAVSIM,navtest,PDMS,DriveVLA-W0,,,,,,0,,,,87.0142,12146,12146,D26_NAV_DriveVLA-W0_single,complete,user_reported,U26A,,,include
+D26_NAV_DriveVLA-W0_single_K20,NAVSIM,navtest,PDMS,DriveVLA-W0,,FlowR2A-R2m,final_ema,100,,20,0.1,0.1,,88.7363,12146,12146,D26_NAV_DriveVLA-W0_single,complete,user_reported,U26A,,,include
+D26_NAV_DriveVLA-W0_single_oldK20,NAVSIM,navtest,PDMS,DriveVLA-W0,,ChainFlow-R2m,final_ema,100,,20,,,,89.0031,12146,12146,D26_NAV_DriveVLA-W0_single,complete,user_reported,U26A,,,include
+D26_NAV_ReCogDrive_single_K0,NAVSIM,navtest,PDMS,ReCogDrive,,,,,,0,,,,86.0240,12146,12146,D26_NAV_ReCogDrive_single,complete,user_reported,U26A,,,include
+D26_NAV_ReCogDrive_single_K20,NAVSIM,navtest,PDMS,ReCogDrive,,FlowR2A-R2m,final_ema,100,,20,0.1,0.1,,88.3606,12146,12146,D26_NAV_ReCogDrive_single,complete,user_reported,U26A,,,include
+D26_NAV_ReCogDrive_single_oldK20,NAVSIM,navtest,PDMS,ReCogDrive,,ChainFlow-R2m,final_ema,100,,20,,,,88.2676,12146,12146,D26_NAV_ReCogDrive_single,complete,user_reported,U26A,,,include
+D26_NAV_DRAMA_single_K0,NAVSIM,navtest,PDMS,DRAMA,,,,,,0,,,,80.9034,12146,12146,D26_NAV_DRAMA_single,complete,user_reported,U26A,,,archive_only
+D26_NAV_DRAMA_single_K20,NAVSIM,navtest,PDMS,DRAMA,,FlowR2A-R2m,final_ema,100,,20,0.1,0.1,,84.8416,12146,12146,D26_NAV_DRAMA_single,complete,user_reported,U26A,,,archive_only
+D26_NAV_DRAMA_single_oldK20,NAVSIM,navtest,PDMS,DRAMA,,ChainFlow-R2m,final_ema,100,,20,,,,85.5300,12146,12146,D26_NAV_DRAMA_single,complete,user_reported,U26A,,,archive_only
+D26_NAV_SimWAM-IL_single_K0,NAVSIM,navtest,PDMS,SimWAM-IL,,,,,,0,,,,90.3077,12146,12146,D26_NAV_SimWAM-IL_single,complete,user_reported,U26A,,,include
+D26_NAV_SimWAM-IL_single_K20,NAVSIM,navtest,PDMS,SimWAM-IL,,FlowR2A-R2m,final_ema,100,,20,0.1,0.1,,90.2405,12146,12146,D26_NAV_SimWAM-IL_single,complete,user_reported,U26A,,,include
+D26_NAV_SimWAM-IL_single_oldK20,NAVSIM,navtest,PDMS,SimWAM-IL,,ChainFlow-R2m,final_ema,100,,20,,,,89.9918,12146,12146,D26_NAV_SimWAM-IL_single,complete,user_reported,U26A,,,include
+D26_NAV_AUGUSTUS-SFT_single_K0,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,,,,,0,,,,90.5970,12146,12146,D26_NAV_AUGUSTUS-SFT_single,complete,user_reported,U26A,,,include
+D26_NAV_AUGUSTUS-SFT_single_K20,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,FlowR2A-R2m,final_ema,100,,20,0.1,0.1,,90.2177,12146,12146,D26_NAV_AUGUSTUS-SFT_single,complete,user_reported,U26A,,,include
+D26_NAV_AUGUSTUS-SFT_single_oldK20,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,ChainFlow-R2m,final_ema,100,,20,,,,90.3115,12146,12146,D26_NAV_AUGUSTUS-SFT_single,complete,user_reported,U26A,,,include
+D26_NAV_SimWAM-IL_s0_K0,NAVSIM,navtest,PDMS,SimWAM-IL,,,,,0,0,,,,90.1552,12146,12146,D26_NAV_SimWAM-IL_s0,complete,user_reported,U26B,,,sampler seed
+D26_NAV_SimWAM-IL_s0_K20,NAVSIM,navtest,PDMS,SimWAM-IL,,FlowR2A-R2m,final_ema,100,0,20,0.1,0.1,,90.2193,12146,12146,D26_NAV_SimWAM-IL_s0,complete,user_reported,U26B,,,sampler seed
+D26_NAV_SimWAM-IL_s1_K0,NAVSIM,navtest,PDMS,SimWAM-IL,,,,,1,0,,,,90.1468,12146,12146,D26_NAV_SimWAM-IL_s1,complete,user_reported,U26B,,,sampler seed
+D26_NAV_SimWAM-IL_s1_K20,NAVSIM,navtest,PDMS,SimWAM-IL,,FlowR2A-R2m,final_ema,100,1,20,0.1,0.1,,90.1552,12146,12146,D26_NAV_SimWAM-IL_s1,complete,user_reported,U26B,,,sampler seed
+D26_NAV_SimWAM-IL_s2_K0,NAVSIM,navtest,PDMS,SimWAM-IL,,,,,2,0,,,,90.1995,12146,12146,D26_NAV_SimWAM-IL_s2,complete,user_reported,U26B,,,sampler seed
+D26_NAV_SimWAM-IL_s2_K20,NAVSIM,navtest,PDMS,SimWAM-IL,,FlowR2A-R2m,final_ema,100,2,20,0.1,0.1,,90.1979,12146,12146,D26_NAV_SimWAM-IL_s2,complete,user_reported,U26B,,,sampler seed
+D26_NAV_SimWAM-IL_s3_K0,NAVSIM,navtest,PDMS,SimWAM-IL,,,,,3,0,,,,90.1556,12146,12146,D26_NAV_SimWAM-IL_s3,complete,user_reported,U26B,,,sampler seed
+D26_NAV_SimWAM-IL_s3_K20,NAVSIM,navtest,PDMS,SimWAM-IL,,FlowR2A-R2m,final_ema,100,3,20,0.1,0.1,,90.1475,12146,12146,D26_NAV_SimWAM-IL_s3,complete,user_reported,U26B,,,sampler seed
+D26_NAV_SimWAM-IL_s4_K0,NAVSIM,navtest,PDMS,SimWAM-IL,,,,,4,0,,,,90.1497,12146,12146,D26_NAV_SimWAM-IL_s4,complete,user_reported,U26B,,,sampler seed
+D26_NAV_SimWAM-IL_s4_K20,NAVSIM,navtest,PDMS,SimWAM-IL,,FlowR2A-R2m,final_ema,100,4,20,0.1,0.1,,90.1800,12146,12146,D26_NAV_SimWAM-IL_s4,complete,user_reported,U26B,,,sampler seed
+D26_NAV_AUGUSTUS-SFT_s42_K0,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,,,,42,0,,,,90.5735,12146,12146,D26_NAV_AUGUSTUS-SFT_s42,complete,user_reported,U26B,,,sampler seed
+D26_NAV_AUGUSTUS-SFT_s42_K20,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,FlowR2A-R2m,final_ema,100,42,20,0.1,0.1,,90.2502,12146,12146,D26_NAV_AUGUSTUS-SFT_s42,complete,user_reported,U26B,,,sampler seed
+D26_NAV_AUGUSTUS-SFT_s43_K0,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,,,,43,0,,,,90.5910,12146,12146,D26_NAV_AUGUSTUS-SFT_s43,complete,user_reported,U26B,,,sampler seed
+D26_NAV_AUGUSTUS-SFT_s43_K20,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,FlowR2A-R2m,final_ema,100,43,20,0.1,0.1,,90.2017,12146,12146,D26_NAV_AUGUSTUS-SFT_s43,complete,user_reported,U26B,,,sampler seed
+D26_NAV_AUGUSTUS-SFT_s44_K0,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,,,,44,0,,,,90.5760,12146,12146,D26_NAV_AUGUSTUS-SFT_s44,complete,user_reported,U26B,,,sampler seed
+D26_NAV_AUGUSTUS-SFT_s44_K20,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,FlowR2A-R2m,final_ema,100,44,20,0.1,0.1,,90.2380,12146,12146,D26_NAV_AUGUSTUS-SFT_s44,complete,user_reported,U26B,,,sampler seed
+D26_NAV_AUGUSTUS-SFT_s45_K0,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,,,,45,0,,,,90.5815,12146,12146,D26_NAV_AUGUSTUS-SFT_s45,complete,user_reported,U26B,,,sampler seed
+D26_NAV_AUGUSTUS-SFT_s45_K20,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,FlowR2A-R2m,final_ema,100,45,20,0.1,0.1,,90.2127,12146,12146,D26_NAV_AUGUSTUS-SFT_s45,complete,user_reported,U26B,,,sampler seed
+D26_NAV_AUGUSTUS-SFT_s46_K0,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,,,,46,0,,,,90.5789,12146,12146,D26_NAV_AUGUSTUS-SFT_s46,complete,user_reported,U26B,,,sampler seed
+D26_NAV_AUGUSTUS-SFT_s46_K20,NAVSIM,navtest,PDMS,AUGUSTUS-SFT,,FlowR2A-R2m,final_ema,100,46,20,0.1,0.1,,90.2073,12146,12146,D26_NAV_AUGUSTUS-SFT_s46,complete,user_reported,U26B,,,sampler seed
